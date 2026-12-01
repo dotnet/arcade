@@ -85,12 +85,18 @@ MSBuild inside the sandbox sees `ARCADE_BUILDXL_BUILD=1`, the SDK variables (`DO
 `DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR`), `NUGET_PACKAGES`, a fixed list of system variables and the repository's
 `-EnvironmentVariables`. Every value is part of the cache fingerprint. The restore and `-Engine MSBuild` run with
 `ARCADE_BUILDXL_BUILD` and the repository's `-EnvironmentVariables` set too, so both engines evaluate projects alike.
+The driver-managed variables `ARCADE_BUILDXL_BUILD`, `ARCADE_BUILDXL_ROOT`, `ARCADE_BUILDXL_MSBUILD`, `PATH`,
+`DOTNET_ROOT`, `DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR`, `DOTNET_MULTILEVEL_LOOKUP` and
+`DOTNET_CLI_TELEMETRY_OPTOUT` cannot be overridden through `-EnvironmentVariables`; use a different variable for
+repository-specific configuration.
 
 ### Toolset
 
 - The SDK pinned by `global.json` is installed with `InitializeDotNetCli` and must match exactly.
 - Runtimes listed under `tools.runtimes` in `global.json` are installed into the same SDK, so tests do not roll forward
-  to the SDK's runtime. `dotnet-install.ps1` runs in a child process because Arcade's scripts call `exit`.
+  to the SDK's runtime. Architecture-qualified keys (for example `dotnet/x64`) and version properties from
+  `eng/Versions.props` (for example `$(MicrosoftNetCoreAppVersion)`) are supported. `dotnet-install.ps1` runs in a
+  child process because Arcade's scripts call `exit`.
 - `NUGET_PACKAGES` defaults to `%USERPROFILE%\.nuget\packages`. BuildXL mounts it read-only, so it must be stable
   between runs.
 - BuildXL is downloaded from the `BuildXL.External` feed to `artifacts\buildxl-tools\<version>` and verified with

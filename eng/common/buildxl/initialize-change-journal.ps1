@@ -16,6 +16,9 @@ param(
   [string] $Path = (Join-Path $PSScriptRoot '..\..\..')
 )
 
+[bool]$ci = if (Test-Path variable:ci) { $ci } else { $env:TF_BUILD -eq 'True' }
+. (Join-Path $PSScriptRoot '..\pipeline-logging-functions.ps1')
+try {
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
@@ -43,3 +46,8 @@ if ($queryExitCode -ne 0) {
 }
 
 exit 0
+}
+catch {
+  Write-PipelineTelemetryError -Category 'Build' -Message $_
+  throw
+}

@@ -62,6 +62,9 @@ param(
   [switch] $NoJournal
 )
 
+[bool]$ci = if (Test-Path variable:ci) { $ci } else { $env:TF_BUILD -eq 'True' }
+. (Join-Path $PSScriptRoot '..\pipeline-logging-functions.ps1')
+try {
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 Set-StrictMode -Version 2.0
@@ -275,6 +278,16 @@ foreach ($name in @($Properties.Keys) + @($EnvironmentVariables.Keys)) {
   }
 }
 
+$driverManagedEnvironmentNames = @(
+  'ARCADE_BUILDXL_BUILD', 'ARCADE_BUILDXL_ROOT', 'ARCADE_BUILDXL_MSBUILD',
+  'PATH', 'DOTNET_ROOT', 'DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR',
+  'DOTNET_MULTILEVEL_LOOKUP', 'DOTNET_CLI_TELEMETRY_OPTOUT'
+)
+$conflictingEnvironmentNames = @($EnvironmentVariables.Keys | Where-Object { "$_" -in $driverManagedEnvironmentNames })
+if ($conflictingEnvironmentNames.Count -gt 0) {
+  throw "EnvironmentVariables cannot override driver-managed variables: $($conflictingEnvironmentNames -join ', ')."
+}
+
 $bxl = Get-BuildXLDeployment -ToolsRoot (Join-Path $repo 'artifacts\buildxl-tools') -Version $BuildXLVersion -PackageSha256 $BuildXLPackageSha256
 
 $environmentNames = @(
@@ -311,13 +324,63 @@ try {
 
   # Tests can target an older runtime than the SDK; do not silently roll them forward to the SDK's runtime.
   if ($GlobalJson.tools.PSObject.Properties['runtimes']) {
-    foreach ($runtime in $GlobalJson.tools.runtimes.PSObject.Properties) {
-      foreach ($runtimeVersion in $runtime.Value) {
+    $runtimeEntries = @($GlobalJson.tools.runtimes.PSObject.Properties)
+    $versionProperties = @($runtimeEntries | ForEach-Object { $_.Value } | ForEach-Object { $_ } |
+      Where-Object { "$_" -match '^\$\(([A-Za-z_][A-Za-z0-9_.-]*)\)$' } |
+      ForEach-Object { [regex]::Match("$_", '^\$\((?<Name>[A-Za-z_][A-Za-z0-9_.-]*)\)$').Groups['Name'].Value } |
+      Sort-Object -Unique)
+    $resolvedVersionProperties = @{}
+    if ($versionProperties.Count -gt 0) {
+      $versionsPropsPath = Join-Path $repo 'eng\Versions.props'
+      if (-not (Test-Path -LiteralPath $versionsPropsPath -PathType Leaf)) {
+        throw "Cannot resolve runtime version properties because '$versionsPropsPath' does not exist."
+      }
+
+      foreach ($propertyName in $versionProperties) {
+        $resolvedValue = & $dotnet msbuild $versionsPropsPath "-getProperty:$propertyName" -nologo
+        if ($LASTEXITCODE -ne 0 -or -not "$resolvedValue".Trim()) {
+          throw "Unable to resolve runtime version property '$propertyName' from '$versionsPropsPath'."
+        }
+        $resolvedVersionProperties[$propertyName] = "$resolvedValue".Trim()
+      }
+    }
+
+    foreach ($runtimeEntry in $runtimeEntries) {
+      $runtimeName = "$($runtimeEntry.Name)"
+      $architecture = ''
+      if ($runtimeName -match '^([^/]+)/([^/]+)$') {
+        $runtimeName = $Matches[1]
+        $architecture = $Matches[2]
+      }
+      elseif ($runtimeName.Contains('/')) {
+        throw "Invalid runtime key '$($runtimeEntry.Name)' in global.json."
+      }
+
+      if ($runtimeName -notmatch '^[A-Za-z0-9_.-]+$' -or ($architecture -and $architecture -notmatch '^[A-Za-z0-9_.-]+$')) {
+        throw "Invalid runtime or architecture in global.json key '$($runtimeEntry.Name)'."
+      }
+
+      foreach ($runtimeVersion in $runtimeEntry.Value) {
+        $runtimeVersion = "$runtimeVersion"
+        if ($runtimeVersion -match '^\$\((?<Name>[A-Za-z_][A-Za-z0-9_.-]*)\)$') {
+          $propertyName = $Matches['Name']
+          if (-not $resolvedVersionProperties.ContainsKey($propertyName)) {
+            throw "Unable to resolve runtime version property '$propertyName' from global.json."
+          }
+          $runtimeVersion = $resolvedVersionProperties[$propertyName]
+        }
+
         # Run in a child process: Arcade's dotnet-install.ps1 calls exit, including when the runtime is already installed.
-        & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -File (Join-Path $PSScriptRoot '..\dotnet-install.ps1') `
-          -dotnetPath $sdk -version $runtimeVersion -runtime $runtime.Name
+        $runtimeInstallArguments = @(
+          '-NoProfile', '-File', (Join-Path $PSScriptRoot '..\dotnet-install.ps1'),
+          '-dotnetPath', $sdk, '-version', $runtimeVersion, '-runtime', $runtimeName
+        )
+        if ($architecture) {
+          $runtimeInstallArguments += @('-architecture', $architecture)
+        }
+        & (Join-Path $PSHOME 'pwsh.exe') @runtimeInstallArguments
         if ($LASTEXITCODE -ne 0) {
-          throw "Failed to install the pinned $($runtime.Name) runtime $runtimeVersion."
+          throw "Failed to install the pinned $runtimeName runtime $runtimeVersion."
         }
       }
     }
@@ -344,6 +407,10 @@ try {
   }
   foreach ($property in $Properties.GetEnumerator()) {
     $globalProperties["$($property.Key)"] = "$($property.Value)"
+  }
+  $effectiveConfiguration = "$($globalProperties.Configuration)"
+  if (-not $effectiveConfiguration) {
+    throw 'The Configuration global property cannot be empty.'
   }
 
   # ARCADE_BUILDXL_BUILD lets repository targets detect a BuildXL build.
@@ -387,7 +454,7 @@ try {
     Engine = $Engine
     DotNetRoot = $sdk
     Project = $relativeProject
-    Configuration = $Configuration
+    Configuration = $effectiveConfiguration
     Targets = $Targets -join ';'
     Properties = $globalProperties
     EnvironmentVariables = $pipEnvironment
@@ -408,7 +475,7 @@ try {
   $phases = [ordered]@{
     SchemaVersion = 1
     Engine = $Engine
-    Configuration = $Configuration
+    Configuration = $effectiveConfiguration
     Targets = $Targets -join ';'
     RestoreSeconds = $null
     RestoreExitCode = $null
@@ -424,6 +491,7 @@ try {
       $phases.RestoreExitCode = $LASTEXITCODE
       $phases.RestoreSeconds = [math]::Round($phaseWatch.Elapsed.TotalSeconds, 3)
       if ($LASTEXITCODE -ne 0) {
+        Write-PipelineTelemetryError -Category 'Build' -Message "BuildXL restore failed with exit code $LASTEXITCODE."
         exit $LASTEXITCODE
       }
     }
@@ -437,6 +505,9 @@ try {
       & $dotnet msbuild $projectPath "/t:$($Targets -join ';')" @msbuildProperties "/m:$Jobs" /nr:false /nologo /v:minimal "/bl:$logs\build.binlog"
       $phases.BuildExitCode = $LASTEXITCODE
       $phases.BuildSeconds = [math]::Round($phaseWatch.Elapsed.TotalSeconds, 3)
+      if ($LASTEXITCODE -ne 0) {
+        Write-PipelineTelemetryError -Category 'Build' -Message "MSBuild failed with exit code $LASTEXITCODE."
+      }
       exit $LASTEXITCODE
     }
 
@@ -471,6 +542,9 @@ try {
       "/cacheDirectory:$output\cache" "/logsDirectory:$logs" "/maxProc:$Jobs" /server- /remoteTelemetry- /trackBuildsInUserFolder- @journalArguments
     $phases.BuildExitCode = $LASTEXITCODE
     $phases.BuildSeconds = [math]::Round($phaseWatch.Elapsed.TotalSeconds, 3)
+    if ($LASTEXITCODE -ne 0) {
+      Write-PipelineTelemetryError -Category 'Build' -Message "BuildXL failed with exit code $LASTEXITCODE."
+    }
     exit $LASTEXITCODE
   }
   finally {
@@ -491,4 +565,9 @@ finally {
   else {
     Remove-Variable -Name _DotNetInstallDir -Scope Global -ErrorAction SilentlyContinue
   }
+}
+}
+catch {
+  Write-PipelineTelemetryError -Category 'Build' -Message $_
+  throw
 }

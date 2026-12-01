@@ -20,6 +20,9 @@ param(
   [string[]] $AdditionalPaths = @()
 )
 
+[bool]$ci = if (Test-Path variable:ci) { $ci } else { $env:TF_BUILD -eq 'True' }
+. (Join-Path $PSScriptRoot '..\pipeline-logging-functions.ps1')
+try {
 $ErrorActionPreference = 'Stop'
 
 $hasEvidence = $false
@@ -36,3 +39,8 @@ foreach ($relativePath in $paths) {
 
 Write-Host "##vso[task.setvariable variable=BuildXLHasEvidence]$hasEvidence"
 exit 0
+}
+catch {
+  Write-PipelineTelemetryError -Category 'Build' -Message $_
+  throw
+}
