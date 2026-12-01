@@ -19,26 +19,26 @@
       <Uri>https://github.com/dotnet/templating</Uri>
       <Sha>7206725e3dfa05ce92dd567703ff2c96cbe2dc59</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Arcade.Sdk" Version="8.0.0-beta.26528.7">
+    <Dependency Name="Microsoft.DotNet.Arcade.Sdk" Version="8.0.0-beta.26574.4">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>beefc62b0430509530065d8e1a29b9293469e46e</Sha>
+      <Sha>5a85ac3c5c2908812f55f6e26a89f41ef9979d02</Sha>
       <SourceBuild RepoName="arcade" ManagedOnly="true" />
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Build.Tasks.Feed" Version="8.0.0-beta.26528.7">
+    <Dependency Name="Microsoft.DotNet.Build.Tasks.Feed" Version="8.0.0-beta.26574.4">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>beefc62b0430509530065d8e1a29b9293469e46e</Sha>
+      <Sha>5a85ac3c5c2908812f55f6e26a89f41ef9979d02</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.SignTool" Version="8.0.0-beta.26528.7">
+    <Dependency Name="Microsoft.DotNet.SignTool" Version="8.0.0-beta.26574.4">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>beefc62b0430509530065d8e1a29b9293469e46e</Sha>
+      <Sha>5a85ac3c5c2908812f55f6e26a89f41ef9979d02</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Helix.Sdk" Version="8.0.0-beta.26528.7">
+    <Dependency Name="Microsoft.DotNet.Helix.Sdk" Version="8.0.0-beta.26574.4">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>beefc62b0430509530065d8e1a29b9293469e46e</Sha>
+      <Sha>5a85ac3c5c2908812f55f6e26a89f41ef9979d02</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.SwaggerGenerator.MSBuild" Version="8.0.0-beta.26528.7">
+    <Dependency Name="Microsoft.DotNet.SwaggerGenerator.MSBuild" Version="8.0.0-beta.26574.4">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>beefc62b0430509530065d8e1a29b9293469e46e</Sha>
+      <Sha>5a85ac3c5c2908812f55f6e26a89f41ef9979d02</Sha>
     </Dependency>
     <Dependency Name="Microsoft.DotNet.Maestro.Client" Version="1.1.0-beta.24321.1">
       <Uri>https://github.com/dotnet/arcade-services</Uri>
