@@ -207,19 +207,22 @@ function GetDotNetSdkRoot {
   fi
 
   # 'dotnet --list-sdks' prints '<version> [<dotnet root>/sdk]' for the SDKs in all 'sdk.paths' locations.
-  local sdks line sdk_root
+  local sdks line sdk_root sdk_root_version
   sdks=$(cd "$repo_root" && "$dotnet_path" --list-sdks 2> /dev/null) || return 0
   while IFS= read -r line; do
     line=${line%$'\r'}
     if [[ "$line" == "$resolved_version ["*"]" ]]; then
+      # Switch to the dotnet executable in that location if it resolves the same SDK, otherwise keep using the one
+      # that resolved the SDK from there.
       sdk_root=${line#"$resolved_version ["}
       sdk_root=${sdk_root%]}
       sdk_root=${sdk_root%[/\\]sdk}
-      # Use the dotnet executable in that location if there's one, otherwise the one that resolved the SDK from there.
+      _GetDotNetSdkRoot="$dotnet_root"
       if [[ -x "$sdk_root/dotnet" ]]; then
-        _GetDotNetSdkRoot="$sdk_root"
-      else
-        _GetDotNetSdkRoot="$dotnet_root"
+        sdk_root_version=$(cd "$repo_root" && "$sdk_root/dotnet" --version 2> /dev/null) || sdk_root_version=""
+        if [[ "${sdk_root_version//[[:space:]]/}" == "$resolved_version" ]]; then
+          _GetDotNetSdkRoot="$sdk_root"
+        fi
       fi
       return 0
     fi

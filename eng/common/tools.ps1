@@ -289,9 +289,11 @@ function GetDotNetSdkRoot([string] $dotnetRoot) {
   $prefix = "$resolvedVersion ["
   foreach ($line in ($sdks -split '\r?\n')) {
     if ($line.StartsWith($prefix) -and $line.EndsWith(']')) {
+      # Switch to the dotnet executable in that location if it resolves the same SDK, otherwise keep using the one
+      # that resolved the SDK from there.
       $sdkRoot = Split-Path -Parent $line.Substring($prefix.Length, $line.Length - $prefix.Length - 1)
-      # Use the dotnet executable in that location if there's one, otherwise the one that resolved the SDK from there.
-      if (Test-Path (Join-Path $sdkRoot (GetExecutableFileName 'dotnet')) -PathType Leaf) {
+      $sdkRootDotnetPath = Join-Path $sdkRoot (GetExecutableFileName 'dotnet')
+      if ((Test-Path $sdkRootDotnetPath -PathType Leaf) -and ("$(GetDotNetHostOutput $sdkRootDotnetPath '--version')".Trim() -eq $resolvedVersion)) {
         return $sdkRoot
       }
 
