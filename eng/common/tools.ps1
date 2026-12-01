@@ -187,28 +187,32 @@ function InitializeDotNetCli([bool]$install, [bool]$createSdkLocationFile) {
 
   $dotnetSdkVersion = GetDotNetSdkVersion
 
-  # Use dotnet installation specified in DOTNET_INSTALL_DIR if it contains an SDK that satisfies global.json,
+  # Use dotnet installation specified in DOTNET_INSTALL_DIR if it has an SDK that satisfies global.json,
   # otherwise install the dotnet CLI and SDK to repo local .dotnet directory to avoid potential permission issues.
-  if ((-not $globalJsonHasRuntimes) -and (-not [string]::IsNullOrEmpty($env:DOTNET_INSTALL_DIR)) -and (TestDotNetSdkInstalled $env:DOTNET_INSTALL_DIR)) {
-    $dotnetRoot = $env:DOTNET_INSTALL_DIR
-  } else {
+  $dotnetRoot = $null
+  if ((-not $globalJsonHasRuntimes) -and (-not [string]::IsNullOrEmpty($env:DOTNET_INSTALL_DIR))) {
+    $dotnetRoot = GetDotNetSdkRoot $env:DOTNET_INSTALL_DIR
+  }
+
+  if (-not $dotnetRoot) {
     if (-not [string]::IsNullOrEmpty($env:DOTNET_GLOBAL_INSTALL_DIR)) {
       $dotnetRoot = $env:DOTNET_GLOBAL_INSTALL_DIR
     } else {
       $dotnetRoot = Join-Path $RepoRoot '.dotnet'
     }
 
-    if (-not (TestDotNetSdkInstalled $dotnetRoot)) {
-      if ($install) {
-        InstallDotNetSdk $dotnetRoot $dotnetSdkVersion
-      } else {
-        Write-PipelineTelemetryError -Category 'InitializeToolset' -Message "Unable to find dotnet with SDK version '$dotnetSdkVersion'"
-        ExitWithExitCode 1
-      }
+    $sdkRoot = GetDotNetSdkRoot $dotnetRoot
+    if ($sdkRoot) {
+      $dotnetRoot = $sdkRoot
+    } elseif ($install) {
+      InstallDotNetSdk $dotnetRoot $dotnetSdkVersion
+    } else {
+      Write-PipelineTelemetryError -Category 'InitializeToolset' -Message "Unable to find dotnet with SDK version '$dotnetSdkVersion'"
+      ExitWithExitCode 1
     }
-
-    $env:DOTNET_INSTALL_DIR = $dotnetRoot
   }
+
+  $env:DOTNET_INSTALL_DIR = $dotnetRoot
 
   # Creates a temporary file under the toolset dir.
   # The following code block is protecting against concurrent access so that this function can
@@ -241,46 +245,94 @@ function InitializeDotNetCli([bool]$install, [bool]$createSdkLocationFile) {
   return $global:_DotNetInstallDir = $dotnetRoot
 }
 
-# True if $dotnetRoot contains a .NET SDK that satisfies global.json: either the exact version to install, or, if
-# global.json specifies 'sdk.version', another version that the dotnet host in $dotnetRoot resolves according to
-# 'sdk.version', 'sdk.rollForward' and 'sdk.allowPrerelease' (https://learn.microsoft.com/dotnet/core/tools/global-json),
-# so that the host's resolution logic doesn't need to be replicated here.
-function TestDotNetSdkInstalled([string] $dotnetRoot) {
+# Returns the dotnet root to use if a .NET SDK that satisfies global.json is installed, otherwise $null. That is
+# $dotnetRoot if it contains the exact version to install. Otherwise, if global.json specifies 'sdk.version', the dotnet
+# host in $dotnetRoot resolves a compatible SDK according to 'sdk.version', 'sdk.rollForward', 'sdk.allowPrerelease' and
+# 'sdk.paths' (https://learn.microsoft.com/dotnet/core/tools/global-json), so that the host's resolution logic doesn't
+# need to be replicated here, and the dotnet root containing that SDK is returned.
+function GetDotNetSdkRoot([string] $dotnetRoot) {
   # Check for the exact version first to avoid the cost of starting the dotnet host.
   if (Test-Path (Join-Path $dotnetRoot "sdk\$(GetDotNetSdkVersion)")) {
-    return $true
+    return $dotnetRoot
   }
 
   # Without 'sdk.version' the host accepts any SDK, which would ignore the version pinned by 'tools.dotnet'.
-  $dotnetPath = Join-Path $dotnetRoot (GetExecutableFileName 'dotnet')
+  # The path is made absolute as processes resolve relative paths against the process directory, not the PowerShell location.
+  $dotnetPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath((Join-Path $dotnetRoot (GetExecutableFileName 'dotnet')))
   if (-not (GetGlobalJsonSdkVersion) -or -not (Test-Path $dotnetPath -PathType Leaf)) {
-    return $false
+    return $null
   }
 
-  # 'dotnet --version' prints the SDK version that the host resolves from the global.json found from the working
-  # directory, or fails if there's none. That SDK must be in $dotnetRoot, as 'sdk.paths' may point the host elsewhere.
+  # 'dotnet --version' prints the SDK version that the host resolves, or fails if there's none.
+  $resolvedVersion = GetDotNetHostOutput $dotnetPath '--version'
+  if (-not $resolvedVersion) {
+    return $null
+  }
+
+  $resolvedVersion = $resolvedVersion.Trim()
+  if (Test-Path (Join-Path $dotnetRoot "sdk\$resolvedVersion")) {
+    return $dotnetRoot
+  }
+
+  # Otherwise, the host resolved the SDK from another location in 'sdk.paths'. Runtimes from 'tools.runtimes' are
+  # installed into the dotnet root, so it must contain the SDK.
+  if ($globalJsonHasRuntimes) {
+    return $null
+  }
+
+  # 'dotnet --list-sdks' prints '<version> [<dotnet root>/sdk]' for the SDKs in all 'sdk.paths' locations.
+  $sdks = GetDotNetHostOutput $dotnetPath '--list-sdks'
+  if (-not $sdks) {
+    return $null
+  }
+
+  $prefix = "$resolvedVersion ["
+  foreach ($line in ($sdks -split '\r?\n')) {
+    if ($line.StartsWith($prefix) -and $line.EndsWith(']')) {
+      $sdkRoot = Split-Path -Parent $line.Substring($prefix.Length, $line.Length - $prefix.Length - 1)
+      # Use the dotnet executable in that location if there's one, otherwise the one that resolved the SDK from there.
+      if (Test-Path (Join-Path $sdkRoot (GetExecutableFileName 'dotnet')) -PathType Leaf) {
+        return $sdkRoot
+      }
+
+      return $dotnetRoot
+    }
+  }
+
+  return $null
+}
+
+# Runs the dotnet executable at $dotnetPath from the repo root, so that the host uses the repo's global.json.
+# Returns its standard output, or $null if it can't be started or fails.
+function GetDotNetHostOutput([string] $dotnetPath, [string] $arguments) {
   $startInfo = New-Object System.Diagnostics.ProcessStartInfo
   $startInfo.FileName = $dotnetPath
-  $startInfo.Arguments = '--version'
+  $startInfo.Arguments = $arguments
   $startInfo.UseShellExecute = $false
   $startInfo.RedirectStandardOutput = $true
   $startInfo.RedirectStandardError = $true
   $startInfo.WorkingDirectory = "$RepoRoot"
 
-  $process = [System.Diagnostics.Process]::Start($startInfo)
+  try {
+    $process = [System.Diagnostics.Process]::Start($startInfo)
+  }
+  catch {
+    return $null
+  }
+
   try {
     $process.BeginErrorReadLine()
-    $resolvedVersion = $process.StandardOutput.ReadToEnd().Trim()
+    $output = $process.StandardOutput.ReadToEnd()
     $process.WaitForExit()
     if ($process.ExitCode -ne 0) {
-      return $false
+      return $null
     }
+
+    return $output
   }
   finally {
     $process.Dispose()
   }
-
-  return [bool]$resolvedVersion -and (Test-Path (Join-Path $dotnetRoot "sdk\$resolvedVersion"))
 }
 
 # Returns the .NET SDK version to install: 'tools.dotnet' if specified, otherwise 'sdk.version', otherwise $null.
