@@ -6,7 +6,8 @@ function Test-FilesUseTelemetryOutput {
         "performance-setup.ps1",
         "retain-build.ps1",
         "nuget-verification.ps1",
-        "vmr-sync.ps1")
+        "vmr-sync.ps1",
+        "buildxl-functions.ps1")
 
     $filesMissingTelemetry = Get-ChildItem -File -Recurse -Path "$PSScriptRoot\common" -Include "*.ps1" -Exclude $requireTelemetryExcludeFiles |
         Where-Object { -Not( $_ | Select-String -Pattern "Write-PipelineTelemetryError" )}
