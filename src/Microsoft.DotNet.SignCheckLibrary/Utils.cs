@@ -5,7 +5,7 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Net.Http;
+using Microsoft.DotNet.Signing;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -15,8 +15,6 @@ namespace Microsoft.SignCheck;
 
 public static class Utils
 {
-    private static readonly HttpClient s_client = new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10) });
-
     public static readonly char[] WildCards = new char[] { '*', '?' };
 
     public static string[] GetDirectories(string path, string searchPattern, SearchOption searchOption)
@@ -226,35 +224,15 @@ public static class Utils
     }
 
     /// <summary>
-    /// Download the Microsoft, Azure Linux, and .NET release public keys and import them into the keyring.
+    /// Import the bundled Microsoft, Azure Linux, and .NET release keys into the caller's keyring.
     /// </summary>
     public static void DownloadAndConfigurePublicKeys(string tempDir)
     {
-        string[] keyUrls = new string[]
+        string keyring = PgpKeyring.WriteTo(tempDir);
+        var result = PgpKeyring.Run(null, "--import", keyring);
+        if (result.ExitCode != 0)
         {
-            "https://packages.microsoft.com/keys/microsoft.asc", // Microsoft public key
-            "https://packages.microsoft.com/keys/microsoft-2025.asc", // Microsoft public key for distributions that do not allow SHA1
-            "https://packages.microsoft.com/keys/microsoft-rolling.asc", // Non-SHA1 Microsoft public keys for non-Azure Linux distributions
-            "https://raw.githubusercontent.com/microsoft/azurelinux/3.0/SPECS/azurelinux-repos/MICROSOFT-RPM-GPG-KEY", // Azure linux public key
-            "https://dot.net/release-key-2023", // .NET release public key
-        };
-        foreach (string keyUrl in keyUrls)
-        {
-            string keyPath = Path.Combine(tempDir, Path.GetFileName(keyUrl));
-            using (Stream stream = s_client.GetStreamAsync(keyUrl).Result)
-            {
-                using (FileStream fileStream = File.Create(keyPath))
-                {
-                    stream.CopyTo(fileStream);
-                }
-            }
-
-            (int exitCode, _, string error) = RunBashCommand($"gpg --import {keyPath}");
-
-            if (exitCode != 0)
-            {
-                throw new Exception($"Failed to import Microsoft public key: {(string.IsNullOrEmpty(error) ? "unknown error" : error)}");
-            }
+            throw new InvalidOperationException($"Failed to import Microsoft public keys: {result.Error}");
         }
     }
 
