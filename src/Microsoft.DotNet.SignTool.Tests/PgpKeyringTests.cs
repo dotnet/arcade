@@ -73,6 +73,8 @@ public class PgpKeyringTests : IDisposable
         try
         {
             var verifier = new DebVerifier(log, new Exclusions(), SignatureVerificationOptions.None);
+            string trustedPackage = Resource("SignedDeb.deb");
+            Assert.True(verifier.VerifySignature(trustedPackage, parent: null, virtualPath: trustedPackage).IsSigned);
             Assert.False(verifier.VerifySignature(package, parent: null, virtualPath: package).IsSigned);
         }
         finally
