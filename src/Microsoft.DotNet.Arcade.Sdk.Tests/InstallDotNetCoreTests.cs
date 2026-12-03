@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using Microsoft.Arcade.Test.Common;
@@ -57,6 +58,23 @@ public class InstallDotNetCoreTests
         string arguments = Assert.IsType<string>(buildInstallArgumentsMethod.Invoke(task, ["aspnetcore", "1.2.3", "x64", true]));
 
         Assert.Contains("-dotnetPath \"C:\\\\\"", arguments);
+    }
+
+    [Fact]
+    public void CreateInstallProcessStartInfoDoesNotCreateWindow()
+    {
+        var task = new InstallDotNetCore();
+
+        MethodInfo createStartInfoMethod = typeof(InstallDotNetCore).GetMethod("CreateInstallProcessStartInfo", BindingFlags.NonPublic | BindingFlags.Instance);
+        Assert.NotNull(createStartInfoMethod);
+        ProcessStartInfo startInfo = Assert.IsType<ProcessStartInfo>(createStartInfoMethod.Invoke(task, ["dotnet-install.cmd", "-runtime \"dotnet\""]));
+
+        Assert.Equal("dotnet-install.cmd", startInfo.FileName);
+        Assert.Equal("-runtime \"dotnet\"", startInfo.Arguments);
+        Assert.True(startInfo.CreateNoWindow);
+        Assert.False(startInfo.UseShellExecute);
+        Assert.True(startInfo.RedirectStandardOutput);
+        Assert.True(startInfo.RedirectStandardError);
     }
 
     [Fact]
