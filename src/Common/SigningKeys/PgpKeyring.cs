@@ -45,9 +45,9 @@ internal static class PgpKeyring
             RedirectStandardError = true,
         };
         startInfo.ArgumentList.Add("--batch");
-        startInfo.ArgumentList.Add("--no-options");
         if (home != null)
         {
+            startInfo.ArgumentList.Add("--no-options");
             startInfo.ArgumentList.Add("--homedir");
             startInfo.ArgumentList.Add(home);
             startInfo.ArgumentList.Add("--no-auto-key-retrieve");
