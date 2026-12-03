@@ -16,21 +16,21 @@
       <Uri>https://github.com/dotnet/templating</Uri>
       <Sha>43b5827697e501c442eb75ffff832cd4df2514fe</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Arcade.Sdk" Version="12.0.0-beta.26574.9">
+    <Dependency Name="Microsoft.DotNet.Arcade.Sdk" Version="12.0.0-beta.26577.1">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>0841a2f870089bd0198ebfaa371515f37e72d2db</Sha>
+      <Sha>a41280025cf493207b2c676e03ff5e4f1ce17683</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Helix.Sdk" Version="12.0.0-beta.26574.9">
+    <Dependency Name="Microsoft.DotNet.Helix.Sdk" Version="12.0.0-beta.26577.1">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>0841a2f870089bd0198ebfaa371515f37e72d2db</Sha>
+      <Sha>a41280025cf493207b2c676e03ff5e4f1ce17683</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.ProductConstructionService.Client" Version="1.1.0-beta.26566.3">
+    <Dependency Name="Microsoft.DotNet.ProductConstructionService.Client" Version="1.1.0-beta.26573.2">
       <Uri>https://github.com/dotnet/arcade-services</Uri>
-      <Sha>9c594af870d2a3514c758d3db1da86f24dcbd50e</Sha>
+      <Sha>dfab4e838620111edc0731d498741c16b4f0d03d</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.DarcLib" Version="1.1.0-beta.26566.3">
+    <Dependency Name="Microsoft.DotNet.DarcLib" Version="1.1.0-beta.26573.2">
       <Uri>https://github.com/dotnet/arcade-services</Uri>
-      <Sha>9c594af870d2a3514c758d3db1da86f24dcbd50e</Sha>
+      <Sha>dfab4e838620111edc0731d498741c16b4f0d03d</Sha>
     </Dependency>
     <Dependency Name="Microsoft.DotNet.XHarness.CLI" Version="11.0.0-prerelease.26556.1">
       <Uri>https://github.com/dotnet/xharness</Uri>
