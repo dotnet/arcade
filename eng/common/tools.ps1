@@ -936,13 +936,16 @@ function IsWindowsPlatform() {
   return [environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
 }
 
-function Get-Darc($version) {
+function Get-Darc($version, $framework) {
   $darcPath  = "$TempDir\darc\$([guid]::NewGuid())"
+  $arguments = @{ toolpath = $darcPath }
   if ($version -ne $null) {
-    & $PSScriptRoot\darc-init.ps1 -toolpath $darcPath -darcVersion $version | Out-Host
-  } else {
-    & $PSScriptRoot\darc-init.ps1 -toolpath $darcPath | Out-Host
+    $arguments.darcVersion = $version
   }
+  if ($framework -ne $null) {
+    $arguments.framework = $framework
+  }
+  & $PSScriptRoot\darc-init.ps1 @arguments | Out-Host
   return "$darcPath\darc.exe"
 }
 
