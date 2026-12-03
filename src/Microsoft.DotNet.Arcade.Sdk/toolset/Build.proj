@@ -205,9 +205,19 @@
     This target is intentionally declared after all other targets and imports that hook onto the Restore target
     (e.g. internal tooling restore, .NET runtime installation and repo specific targets in Tools.props and Build.props)
     so that it runs after them.
+
+    MSBuild caches SDK resolution results (including workloads) for the duration of the restore phase. Repos with targets
+    chained after the Restore target that modify the .NET SDK or workload installation (e.g. install workloads) can set
+    RestoreProjectsToBuildInRestorePhase to false to restore the projects to build before the Execute target instead.
   -->
+  <PropertyGroup>
+    <_RestoreProjectsToBuildAfterTargets Condition="'$(RestoreProjectsToBuildInRestorePhase)' != 'false'">Restore</_RestoreProjectsToBuildAfterTargets>
+    <_RestoreProjectsToBuildBeforeTargets Condition="'$(RestoreProjectsToBuildInRestorePhase)' == 'false'">Execute</_RestoreProjectsToBuildBeforeTargets>
+  </PropertyGroup>
+
   <Target Name="RestoreProjectsToBuild"
-          AfterTargets="Restore"
+          AfterTargets="$(_RestoreProjectsToBuildAfterTargets)"
+          BeforeTargets="$(_RestoreProjectsToBuildBeforeTargets)"
           DependsOnTargets="_ValidateBuildInputs"
           Condition="'$(Restore)' == 'true'">
     <PropertyGroup>

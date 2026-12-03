@@ -210,6 +210,9 @@ This ensures that the build uses the latest `.props` and `.targets` files brough
 Targets in `eng/Tools.props` and `eng/Build.props` that are chained after the `Restore` target run before the projects to build are restored.
 To run logic after the projects to build have been restored, chain it after the `RestoreProjectsToBuild` target.
 
+MSBuild caches SDK resolution results (including workloads) for the duration of the restore phase. If targets chained after the `Restore` target modify the .NET SDK or workload installation
+(e.g. install workloads), set `RestoreProjectsToBuildInRestorePhase` to `false` in `eng/Build.props` to restore the projects to build right before the build instead.
+
 #### Example: custom implementations of 'Restore'
 
 By default, Arcade assumes that the 'Restore' target on projects is implemented using NuGet's restore. If that is not the case, you can opt-out of some Arcade
