@@ -199,6 +199,9 @@ jobs:
       continueOnError: true
       condition: always()
 
+  # Redact secrets from binlogs before any logs are gathered for publishing.
+  - template: /eng/common/core-templates/steps/redact-logs.yml
+
   # gather artifacts
   - ${{ if ne(parameters.artifacts.publish, '') }}:
     - ${{ if and(ne(parameters.artifacts.publish.artifacts, 'false'), ne(parameters.artifacts.publish.artifacts, '')) }}:
