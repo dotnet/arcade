@@ -3,8 +3,6 @@ parameters:
   logsPath: '$(System.DefaultWorkingDirectory)/artifacts/log'
   # Additional secrets to redact, one per line. Lines starting with '# ' are comments.
   tokensFilePath: '$(System.DefaultWorkingDirectory)/eng/BinlogSecretsRedactionFile.txt'
-  # Redacts binlogs using this job's System.AccessToken. Binlogs that cannot be redacted are deleted,
-  # so a failure here never results in unredacted binlogs being published.
   continueOnError: true
 
 steps:

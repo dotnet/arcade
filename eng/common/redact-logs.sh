@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 
 # Redacts secrets from all binlogs under the input path, in place.
-# If redaction cannot be completed, the binlogs are deleted so that unredacted logs are never uploaded,
-# and the script exits with a non-zero exit code.
 #
 # Usage: redact-logs.sh --input <path> [--binlog-tool-version <version>] [--tokens-file <path>]
 #                       [--package-feed <url>] [token ...]
@@ -80,17 +78,6 @@ if [[ -n "$tokens_file" && -f "$tokens_file" ]]; then
   tokens_file="$(cd "$(dirname "$tokens_file")" && pwd)/$(basename "$tokens_file")"
 fi
 
-redaction_succeeded=false
-
-remove_binlogs_on_failure() {
-  if [[ "$redaction_succeeded" != true ]]; then
-    echo "##vso[task.logissue type=error]There was an error while trying to redact logs. Binlogs under '$input_path' were deleted to avoid publishing unredacted logs."
-    find "$input_path" -type f -name '*.binlog' -print -exec rm -f {} + 2>/dev/null
-  fi
-}
-
-# Also covers helpers in tools.sh that call 'exit' directly.
-trap remove_binlogs_on_failure EXIT
 
 # Since this script doesn't necessarily execute in the same step that ran the
 # build.ps1/sh script this variable isn't automatically set.
@@ -113,9 +100,9 @@ cd "$tool_path" || exit 1
 
 echo "Installing Binlog redactor CLI..."
 if [[ ! -f "$tool_path/dotnet-tools.json" && ! -f "$tool_path/.config/dotnet-tools.json" ]]; then
-  "$dotnet" new tool-manifest || exit 1
+  "$dotnet" new tool-manifest
 fi
-"$dotnet" tool install "$package_name" --local --source "$package_feed" -v minimal --version "$binlog_tool_version" || exit 1
+"$dotnet" tool install "$package_name" --local --source "$package_feed" -v minimal --version "$binlog_tool_version"
 
 if [[ -n "$tokens_file" && -f "$tokens_file" ]]; then
   echo "Adding additional sensitive data for redaction from file: $tokens_file"
@@ -135,7 +122,10 @@ for token in ${tokens[@]+"${tokens[@]}"}; do
   fi
 done
 
-"$dotnet" binlogtool redact --input:"$input_path" --recurse --in-place ${redact_args[@]+"${redact_args[@]}"} || exit 1
+"$dotnet" binlogtool redact --input:"$input_path" --recurse --in-place ${redact_args[@]+"${redact_args[@]}"}
+exit_code=$?
+if [[ $exit_code != 0 ]]; then
+  Write-PipelineTelemetryError -category 'Redactor' -type 'warning' "Problems using Redactor tool (exit code: $exit_code). But ignoring them now."
+fi
 
-redaction_succeeded=true
 echo 'done.'

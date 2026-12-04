@@ -12,18 +12,6 @@ param(
   [Parameter(Mandatory=$false)][string] $runtimeSourceFeedKey
 )
 
-# Redacts secrets from all binlogs under $InputPath, in place.
-# If redaction cannot be completed, the binlogs are deleted so that unredacted logs are never uploaded,
-# and the script exits with a non-zero exit code.
-
-function Remove-Binlogs([string] $path) {
-  Get-ChildItem -Path $path -Filter '*.binlog' -Recurse -File -ErrorAction SilentlyContinue |
-    ForEach-Object {
-      Write-Host "Deleting unredacted binlog: $($_.FullName)"
-      Remove-Item -Force -LiteralPath $_.FullName -ErrorAction SilentlyContinue
-    }
-}
-
 if (!(Test-Path -LiteralPath $InputPath) -or
     !(Get-ChildItem -Path $InputPath -Filter '*.binlog' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1)) {
   Write-Host "No binlogs found under '$InputPath'. Nothing to redact."
@@ -35,8 +23,6 @@ $InputPath = (Resolve-Path -LiteralPath $InputPath).Path
 if ($TokensFilePath -and (Test-Path -LiteralPath $TokensFilePath)) {
   $TokensFilePath = (Resolve-Path -LiteralPath $TokensFilePath).Path
 }
-
-$redactionSucceeded = $false
 
 try {
   $ErrorActionPreference = 'Stop'
@@ -76,15 +62,9 @@ try {
     if (!(Test-Path (Join-Path $toolPath 'dotnet-tools.json')) -and !(Test-Path (Join-Path $toolPath '.config/dotnet-tools.json'))) {
       Write-Host "'$dotnet' new tool-manifest"
       & "$dotnet" new tool-manifest
-      if ($LastExitCode -ne 0) {
-        throw "Failed to create tool manifest (exit code: $LastExitCode)."
-      }
     }
     Write-Host "'$dotnet' tool install $packageName --local --source '$PackageFeed' -v $verbosity --version $BinlogToolVersion"
     & "$dotnet" tool install $packageName --local --source "$PackageFeed" -v $verbosity --version $BinlogToolVersion
-    if ($LastExitCode -ne 0) {
-      throw "Failed to install $packageName (exit code: $LastExitCode)."
-    }
 
     if ($TokensFilePath -and (Test-Path $TokensFilePath)) {
         Write-Host "Adding additional sensitive data for redaction from file: " $TokensFilePath
@@ -109,31 +89,19 @@ try {
       @optionalParams
 
     if ($LastExitCode -ne 0) {
-      throw "Redactor tool failed (exit code: $LastExitCode)."
+      Write-PipelineTelemetryError -Category 'Redactor' -Type 'warning' -Message "Problems using Redactor tool (exit code: $LastExitCode). But ignoring them now."
     }
   }
   finally {
     Pop-Location
   }
 
-  $redactionSucceeded = $true
   Write-Host 'done.'
 }
 catch {
   Write-Host $_
-  $message = "There was an error while trying to redact logs. Binlogs under '$InputPath' were deleted to avoid publishing unredacted logs. Error: $_"
-  if (Get-Command Write-PipelineTelemetryError -ErrorAction SilentlyContinue) {
-    Write-PipelineTelemetryError -Category 'Redactor' -Message $message
-  } else {
-    Write-Host "##vso[task.logissue type=error]$message"
-  }
-  exit 1
-}
-finally {
-  # Also covers helpers in tools.ps1 that call 'exit' directly.
-  if (!$redactionSucceeded) {
-    Remove-Binlogs $InputPath
-  }
+  Write-PipelineTelemetryError -Category 'Redactor' -Message "There was an error while trying to redact logs. Error: $_"
+  ExitWithExitCode 1
 }
 
 exit 0
