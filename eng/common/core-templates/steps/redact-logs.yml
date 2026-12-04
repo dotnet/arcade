@@ -1,0 +1,37 @@
+parameters:
+  # Directory containing binlogs to redact (searched recursively). Binlogs are redacted in place.
+  logsPath: '$(System.DefaultWorkingDirectory)/artifacts/log'
+  # Additional secrets to redact, one per line. Lines starting with '# ' are comments.
+  tokensFilePath: '$(System.DefaultWorkingDirectory)/eng/BinlogSecretsRedactionFile.txt'
+  continueOnError: true
+
+steps:
+- task: PowerShell@2
+  displayName: Redact binlogs
+  inputs:
+    targetType: inline
+    script: |
+      $redactScript = '$(System.DefaultWorkingDirectory)/eng/common/redact-logs.ps1'
+      if (!(Test-Path -LiteralPath $redactScript)) {
+        Write-Host "Redaction script '$redactScript' not found. Skipping binlog redaction."
+        exit 0
+      }
+      & $redactScript -InputPath '${{ parameters.logsPath }}' -TokensFilePath '${{ parameters.tokensFilePath }}' $env:BINLOG_REDACTION_TOKEN
+      exit $LASTEXITCODE
+  env:
+    BINLOG_REDACTION_TOKEN: $(System.AccessToken)
+  continueOnError: ${{ parameters.continueOnError }}
+  condition: and(always(), eq(variables['Agent.OS'], 'Windows_NT'))
+
+- bash: |
+    redact_script='$(System.DefaultWorkingDirectory)/eng/common/redact-logs.sh'
+    if [[ ! -f "$redact_script" ]]; then
+      echo "Redaction script '$redact_script' not found. Skipping binlog redaction."
+      exit 0
+    fi
+    bash "$redact_script" --input '${{ parameters.logsPath }}' --tokens-file '${{ parameters.tokensFilePath }}' "$BINLOG_REDACTION_TOKEN"
+  displayName: Redact binlogs
+  env:
+    BINLOG_REDACTION_TOKEN: $(System.AccessToken)
+  continueOnError: ${{ parameters.continueOnError }}
+  condition: and(always(), ne(variables['Agent.OS'], 'Windows_NT'))
