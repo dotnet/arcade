@@ -34,4 +34,5 @@
     <ProjectReference Include="..\Microsoft.DotNet.StrongName\Microsoft.DotNet.StrongName.csproj" />
   </ItemGroup>
 
+  <Import Project="../Common/SigningKeys/SigningKeys.props" />
 </Project>
