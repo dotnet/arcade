@@ -44,7 +44,7 @@ __Deps=(
     "lldb           *            3.9.1     https://releases.llvm.org/3.9.1/lldb-3.9.1.src.tar.xz                                                          7e3311b2a1f80f4d3426e09f9459d079cab4d698258667e50a46dccbaaa460fc"
     "lttng-ust      *            2.12.10   https://lttng.org/files/lttng-ust/lttng-ust-2.12.10.tar.bz2                                                    aa802851c6d08c653ac1dd7da8f552baaa5d87e9b03c2d6a8b7a04322e53dc47"
     "musl           *            1.2.3     https://musl.libc.org/releases/musl-1.2.3.tar.gz                                                               7d5b0b6062521e4627e099e4c9dc8248d32a30285e959b7eecaa780cf8cfd4a4"
-    "musl           loongarch64  1.2.5     https://musl.libc.org/releases/musl-1.2.5.tar.gz                                                               a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4"
+    "musl           loongarch64  1.2.6     https://musl.libc.org/releases/musl-1.2.6.tar.gz                                                               d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a"
     "musl           riscv64      1.2.5     https://musl.libc.org/releases/musl-1.2.5.tar.gz                                                               a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4"
     "openssl        *            4.1.0     https://github.com/openssl/openssl/releases/download/openssl-4.1.0/openssl-4.1.0.tar.gz                        50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd"
     "userspace-rcu  *            0.15.7    https://lttng.org/files/urcu/userspace-rcu-0.15.7.tar.bz2                                                      2556b83adc0f9b3ac8024e613e17d014d04c4c49110604ce55fcb14eae32edd3"
