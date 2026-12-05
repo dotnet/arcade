@@ -396,7 +396,12 @@ done
 rm -rf "$__RootfsDir"/{bin,sbin,etc,var,usr/bin,usr/sbin,usr/libexec,usr/share}
 rm -rf "$__RootfsDir"/usr/lib*/{gconv,audit,getconf}
 find "$__RootfsDir" -name '*.la' -delete
-find "$__RootfsDir" -type f \( -name '*.so*' -o -name '*.a' -o -name '*.o' \) -exec llvm-strip --strip-debug {} + 2>/dev/null || true
+# Linker scripts (libc.so, libm.a, ...) match these names too, and llvm-strip stops at the first file that isn't an object.
+find "$__RootfsDir" -type f \( -name '*.so*' -o -name '*.a' -o -name '*.o' \) -print0 | while IFS= read -r -d '' __File; do
+    case "$(head -c4 "$__File")" in
+        $'\x7fELF'|'!<ar') llvm-strip --strip-debug "$__File" ;;
+    esac
+done
 
 if [[ "$__Libc" == musl ]]; then
     # The runtime recognizes a musl rootfs by ID=alpine in etc/os-release (CMake, init-distro-rid.sh and NativeAOT)
