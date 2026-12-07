@@ -152,7 +152,7 @@ if "$dotnet" binlogtool redact --input:"$input_path" --recurse --in-place ${reda
   :
 else
   exit_code=$?
-  Write-PipelineTelemetryError -category 'Redactor' -type 'warning' "Problems using Redactor tool (exit code: $exit_code). Binlogs will not be published."
+  Write-PipelineTelemetryError -category 'Redactor' -type 'warning' "Problems using Redactor tool (exit code: $exit_code). Binlogs may be published without redaction."
   exit "$exit_code"
 fi
 

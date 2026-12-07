@@ -104,7 +104,7 @@ try {
       @optionalParams
 
     if ($LastExitCode -ne 0) {
-      Write-PipelineTelemetryError -Category 'Redactor' -Type 'warning' -Message "Problems using Redactor tool (exit code: $LastExitCode). Binlogs will not be published."
+      Write-PipelineTelemetryError -Category 'Redactor' -Type 'warning' -Message "Problems using Redactor tool (exit code: $LastExitCode). Binlogs may be published without redaction."
       ExitWithExitCode $LastExitCode
     }
   }
