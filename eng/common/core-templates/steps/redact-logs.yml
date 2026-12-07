@@ -27,13 +27,11 @@ steps:
         Write-Error "Binlogs exist under '$logsPath', but redaction script '$redactScript' is not available."
         exit 1
       }
-      & $redactScript -InputPath $logsPath -TokensFilePath '${{ parameters.tokensFilePath }}' $env:BINLOG_REDACTION_TOKEN
+      & $redactScript -InputPath $logsPath -TokensFilePath '${{ parameters.tokensFilePath }}'
       if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
       }
       Write-Host '##vso[task.setvariable variable=BinlogRedactionSucceeded]true'
-  env:
-    BINLOG_REDACTION_TOKEN: $(System.AccessToken)
   continueOnError: true
   condition: and(always(), eq(variables['Agent.OS'], 'Windows_NT'))
 
@@ -55,14 +53,12 @@ steps:
       echo "Binlogs exist under '$logs_path', but redaction script '$redact_script' is not available." >&2
       exit 1
     fi
-    bash "$redact_script" --input "$logs_path" --tokens-file '${{ parameters.tokensFilePath }}' "$BINLOG_REDACTION_TOKEN"
+    bash "$redact_script" --input "$logs_path" --tokens-file '${{ parameters.tokensFilePath }}'
     result=$?
     if [[ $result -ne 0 ]]; then
       exit "$result"
     fi
     echo '##vso[task.setvariable variable=BinlogRedactionSucceeded]true'
   displayName: Redact binlogs
-  env:
-    BINLOG_REDACTION_TOKEN: $(System.AccessToken)
   continueOnError: true
   condition: and(always(), ne(variables['Agent.OS'], 'Windows_NT'))

@@ -31,13 +31,11 @@ steps:
         -TokensFilePath '$(System.DefaultWorkingDirectory)/eng/BinlogSecretsRedactionFile.txt'
         -runtimeSourceFeed https://ci.dot.net/internal
         -runtimeSourceFeedKey '$(dotnetbuilds-internal-container-read-token-base64)'
-        '$(System.AccessToken)'
         ${{parameters.CustomSensitiveDataList}}
     ${{ else }}:
       arguments: -InputPath '$(System.DefaultWorkingDirectory)/PostBuildLogs'
         -BinlogToolVersion '${{parameters.BinlogToolVersion}}'
         -TokensFilePath '$(System.DefaultWorkingDirectory)/eng/BinlogSecretsRedactionFile.txt'
-        '$(System.AccessToken)'
         ${{parameters.CustomSensitiveDataList}}
   continueOnError: true
   condition: always()
