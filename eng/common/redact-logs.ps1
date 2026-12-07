@@ -1,7 +1,7 @@
 [CmdletBinding(PositionalBinding=$False)]
 param(
   [Parameter(Mandatory=$true, Position=0)][string] $InputPath,
-  [Parameter(Mandatory=$false)][string] $BinlogToolVersion = '1.0.11',
+  [Parameter(Mandatory=$false)][string] $BinlogToolVersion = '1.0.34',
   [Parameter(Mandatory=$false)][string] $DotnetPath,
   [Parameter(Mandatory=$false)][string] $PackageFeed = 'https://pkgs.dev.azure.com/dnceng/public/_packaging/dotnet-public/nuget/v3/index.json',
   # File with strings to redact - separated by newlines.
@@ -12,9 +12,22 @@ param(
   [Parameter(Mandatory=$false)][string] $runtimeSourceFeedKey
 )
 
-if (!(Test-Path -LiteralPath $InputPath) -or
-    !(Get-ChildItem -Path $InputPath -Filter '*.binlog' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+if ($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI) {
+  Write-Host '##vso[task.setvariable variable=BinlogRedactionSucceeded]false'
+}
+
+if (!(Test-Path -LiteralPath $InputPath -PathType Container)) {
   Write-Host "No binlogs found under '$InputPath'. Nothing to redact."
+  if ($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI) {
+    Write-Host '##vso[task.setvariable variable=BinlogRedactionSucceeded]true'
+  }
+  exit 0
+}
+if (!(Get-ChildItem -Path $InputPath -Filter '*.binlog' -Recurse -File -ErrorAction Stop | Select-Object -First 1)) {
+  Write-Host "No binlogs found under '$InputPath'. Nothing to redact."
+  if ($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI) {
+    Write-Host '##vso[task.setvariable variable=BinlogRedactionSucceeded]true'
+  }
   exit 0
 }
 
@@ -45,9 +58,15 @@ try {
   }
 
   $toolList = & "$dotnet" tool list -g
+  if ($LASTEXITCODE -ne 0) {
+    throw 'Failed to list global dotnet tools.'
+  }
 
   if ($toolList -like "*$packageName*") {
     & "$dotnet" tool uninstall $packageName -g
+    if ($LASTEXITCODE -ne 0) {
+      throw "Failed to uninstall global $packageName tool."
+    }
   }
 
   $toolPath  = "$PSScriptRoot\..\..\.tools"
@@ -62,9 +81,15 @@ try {
     if (!(Test-Path (Join-Path $toolPath 'dotnet-tools.json')) -and !(Test-Path (Join-Path $toolPath '.config/dotnet-tools.json'))) {
       Write-Host "'$dotnet' new tool-manifest"
       & "$dotnet" new tool-manifest
+      if ($LASTEXITCODE -ne 0) {
+        throw 'Failed to create a dotnet tool manifest.'
+      }
     }
     Write-Host "'$dotnet' tool install $packageName --local --source '$PackageFeed' -v $verbosity --version $BinlogToolVersion"
     & "$dotnet" tool install $packageName --local --source "$PackageFeed" -v $verbosity --version $BinlogToolVersion
+    if ($LASTEXITCODE -ne 0) {
+      throw "Failed to install $packageName."
+    }
 
     if ($TokensFilePath -and (Test-Path $TokensFilePath)) {
         Write-Host "Adding additional sensitive data for redaction from file: " $TokensFilePath
@@ -89,7 +114,8 @@ try {
       @optionalParams
 
     if ($LastExitCode -ne 0) {
-      Write-PipelineTelemetryError -Category 'Redactor' -Type 'warning' -Message "Problems using Redactor tool (exit code: $LastExitCode). But ignoring them now."
+      Write-PipelineTelemetryError -Category 'Redactor' -Type 'warning' -Message "Problems using Redactor tool (exit code: $LastExitCode). Binlogs will not be published."
+      ExitWithExitCode $LastExitCode
     }
   }
   finally {
@@ -97,6 +123,9 @@ try {
   }
 
   Write-Host 'done.'
+  if ($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI) {
+    Write-Host '##vso[task.setvariable variable=BinlogRedactionSucceeded]true'
+  }
 }
 catch {
   Write-Host $_

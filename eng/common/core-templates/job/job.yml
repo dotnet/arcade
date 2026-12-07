@@ -74,6 +74,8 @@ jobs:
     templateContext: ${{ parameters.templateContext }}
 
   variables:
+  - name: BinlogRedactionSucceeded
+    value: false
   - name: AllowPtrToDetectTestRunRetryFiles
     value: true
   # Component Governance detection and CodeQL are not run in the public project
@@ -199,8 +201,9 @@ jobs:
       continueOnError: true
       condition: always()
 
-  # Redact secrets from binlogs before any logs are gathered for publishing.
-  - template: /eng/common/core-templates/steps/redact-logs.yml
+  # Redact binlogs only when this job has a log-artifact publishing path.
+  - ${{ if or(and(ne(parameters.artifacts.publish, ''), and(ne(parameters.artifacts.publish.logs, 'false'), ne(parameters.artifacts.publish.logs, ''))), eq(parameters.enablePublishBuildArtifacts, 'true'), eq(parameters.enablePublishing, 'true')) }}:
+    - template: /eng/common/core-templates/steps/redact-logs.yml
 
   # gather artifacts
   - ${{ if ne(parameters.artifacts.publish, '') }}:
@@ -225,7 +228,7 @@ jobs:
           Contents: '**'
           TargetFolder: '$(Build.ArtifactStagingDirectory)/artifacts/log'
         continueOnError: true
-        condition: always()
+        condition: and(always(), eq(variables['BinlogRedactionSucceeded'], 'true'))
       
   - ${{ if eq(parameters.enablePublishBuildArtifacts, 'true') }}:
     - task: CopyFiles@2
@@ -235,7 +238,7 @@ jobs:
         Contents: '**'
         TargetFolder: '$(Build.ArtifactStagingDirectory)/artifacts/log/$(_BuildConfig)'
       continueOnError: true
-      condition: always()
+      condition: and(always(), eq(variables['BinlogRedactionSucceeded'], 'true'))
   - ${{ if eq(parameters.enableBuildRetry, 'true') }}:
     - task: CopyFiles@2
       displayName: Gather buildconfiguration for build retry

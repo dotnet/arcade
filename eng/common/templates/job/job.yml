@@ -53,7 +53,7 @@ jobs:
               artifactName: ${{ coalesce(parameters.artifacts.publish.logs.name, 'Logs_Build_$(Agent.Os)_$(_BuildConfig)') }}
               displayName: 'Publish logs'
               continueOnError: true
-              condition: always()
+              condition: and(always(), eq(variables['BinlogRedactionSucceeded'], 'true'))
               retryCountOnTaskFailure: 10 # for any files being locked
 
     - ${{ if ne(parameters.enablePublishBuildArtifacts, 'false') }}:
@@ -65,7 +65,7 @@ jobs:
             targetPath: '$(Build.ArtifactStagingDirectory)/artifacts/log/$(_BuildConfig)'
             artifactName: ${{ coalesce(parameters.enablePublishBuildArtifacts.artifactName, '$(Agent.Os)_$(Agent.JobName)_Attempt$(System.JobAttempt)' ) }}
             continueOnError: true
-            condition: always()
+            condition: and(always(), eq(variables['BinlogRedactionSucceeded'], 'true'))
             retryCountOnTaskFailure: 10 # for any files being locked
 
     - ${{ if eq(parameters.enableBuildRetry, 'true') }}:

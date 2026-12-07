@@ -3,7 +3,7 @@ parameters:
   JobLabel: ''
   CustomSensitiveDataList: ''
   # A default - in case value from eng/common/core-templates/post-build/common-variables.yml is not passed
-  BinlogToolVersion: '1.0.11'
+  BinlogToolVersion: '1.0.34'
   is1ESPipeline: false
   enableInternalRuntimes: true
 
@@ -13,6 +13,7 @@ steps:
   inputs:
     targetType: inline
     script: |
+      Write-Host '##vso[task.setvariable variable=BinlogRedactionSucceeded]false'
       New-Item -ItemType Directory $(System.DefaultWorkingDirectory)/PostBuildLogs/${{parameters.StageLabel}}/${{parameters.JobLabel}}/
       Move-Item -Path $(System.DefaultWorkingDirectory)/artifacts/log/Debug/* $(System.DefaultWorkingDirectory)/PostBuildLogs/${{parameters.StageLabel}}/${{parameters.JobLabel}}/
   continueOnError: true
@@ -22,10 +23,8 @@ steps:
   displayName: Redact Logs
   inputs:
     filePath: $(System.DefaultWorkingDirectory)/eng/common/redact-logs.ps1
-    # For now this needs to have explicit list of all sensitive data. Taken from eng/publishing/v3/publish.yml
-    # Sensitive data can as well be added to $(System.DefaultWorkingDirectory)/eng/BinlogSecretsRedactionFile.txt'
-    #  If the file exists - sensitive data for redaction will be sourced from it
-    #  (single entry per line, lines starting with '# ' are considered comments and skipped)
+    # Additional sensitive values not covered by binlogtool's common-pattern detection can be listed here
+    # or added to BinlogSecretsRedactionFile.txt (one per line; lines starting with '# ' are comments).
     ${{ if and(eq(parameters.enableInternalRuntimes, true), ne(variables['System.TeamProject'], 'public')) }}:
       arguments: -InputPath '$(System.DefaultWorkingDirectory)/PostBuildLogs'
         -BinlogToolVersion '${{parameters.BinlogToolVersion}}'
@@ -49,7 +48,7 @@ steps:
     SourceFolder: '$(System.DefaultWorkingDirectory)/PostBuildLogs'
     Contents: '**'
     TargetFolder: '$(Build.ArtifactStagingDirectory)/PostBuildLogs'
-  condition: always()
+  condition: and(always(), eq(variables['BinlogRedactionSucceeded'], 'true'))
 
 - template: /eng/common/core-templates/steps/publish-pipeline-artifacts.yml
   parameters:
@@ -59,6 +58,6 @@ steps:
       targetPath: '$(Build.ArtifactStagingDirectory)/PostBuildLogs'
       artifactName: PostBuildLogs_${{ parameters.StageLabel }}_${{ parameters.JobLabel }}_Attempt$(System.JobAttempt)
       continueOnError: true
-      condition: always()
+      condition: and(always(), eq(variables['BinlogRedactionSucceeded'], 'true'))
       retryCountOnTaskFailure: 10 # for any files being locked
       isProduction: false # logs are non-production artifacts
