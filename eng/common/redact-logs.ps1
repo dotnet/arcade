@@ -12,22 +12,12 @@ param(
   [Parameter(Mandatory=$false)][string] $runtimeSourceFeedKey
 )
 
-if ($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI) {
-  Write-Host '##vso[task.setvariable variable=BinlogRedactionSucceeded]false'
-}
-
 if (!(Test-Path -LiteralPath $InputPath -PathType Container)) {
   Write-Host "No binlogs found under '$InputPath'. Nothing to redact."
-  if ($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI) {
-    Write-Host '##vso[task.setvariable variable=BinlogRedactionSucceeded]true'
-  }
   exit 0
 }
 if (!(Get-ChildItem -Path $InputPath -Filter '*.binlog' -Recurse -File -ErrorAction Stop | Select-Object -First 1)) {
   Write-Host "No binlogs found under '$InputPath'. Nothing to redact."
-  if ($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI) {
-    Write-Host '##vso[task.setvariable variable=BinlogRedactionSucceeded]true'
-  }
   exit 0
 }
 
@@ -123,9 +113,6 @@ try {
   }
 
   Write-Host 'done.'
-  if ($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI) {
-    Write-Host '##vso[task.setvariable variable=BinlogRedactionSucceeded]true'
-  }
 }
 catch {
   Write-Host $_

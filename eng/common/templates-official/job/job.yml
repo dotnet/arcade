@@ -37,7 +37,7 @@ jobs:
             artifactName: ${{ coalesce(parameters.artifacts.publish.logs.name, 'Logs_Build_$(Agent.Os)_$(_BuildConfig)_Attempt$(System.JobAttempt)') }}
             displayName: 'Publish logs'
             continueOnError: true
-            condition: and(always(), eq(variables['BinlogRedactionSucceeded'], 'true'))
+            condition: always()
             retryCountOnTaskFailure: 10 # for any files being locked
             isProduction: false # logs are non-production artifacts
 
@@ -47,7 +47,7 @@ jobs:
           targetPath: '$(Build.ArtifactStagingDirectory)/artifacts/log/$(_BuildConfig)'
           artifactName: ${{ coalesce(parameters.enablePublishBuildArtifacts.artifactName, '$(Agent.Os)_$(Agent.JobName)_Attempt$(System.JobAttempt)' ) }}
           continueOnError: true
-          condition: and(always(), eq(variables['BinlogRedactionSucceeded'], 'true'))
+          condition: always()
           retryCountOnTaskFailure: 10 # for any files being locked
           isProduction: false # logs are non-production artifacts
 
@@ -71,7 +71,6 @@ jobs:
           artifactName: '$(System.PhaseName)_Artifacts'
           continueOnError: true
           retryCountOnTaskFailure: 10 # for any files being locked
-          condition: and(succeeded(), eq(variables['BinlogRedactionSucceeded'], 'true'))
 
       # add any outputs provided via root yaml
       - ${{ if ne(parameters.templateContext.outputs, '') }}:

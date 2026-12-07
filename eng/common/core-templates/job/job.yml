@@ -74,8 +74,6 @@ jobs:
     templateContext: ${{ parameters.templateContext }}
 
   variables:
-  - name: BinlogRedactionSucceeded
-    value: false
   - name: AllowPtrToDetectTestRunRetryFiles
     value: true
   # Component Governance detection and CodeQL are not run in the public project
@@ -228,7 +226,7 @@ jobs:
           Contents: '**'
           TargetFolder: '$(Build.ArtifactStagingDirectory)/artifacts/log'
         continueOnError: true
-        condition: and(always(), eq(variables['BinlogRedactionSucceeded'], 'true'))
+        condition: always()
       
   - ${{ if eq(parameters.enablePublishBuildArtifacts, 'true') }}:
     - task: CopyFiles@2
@@ -238,7 +236,7 @@ jobs:
         Contents: '**'
         TargetFolder: '$(Build.ArtifactStagingDirectory)/artifacts/log/$(_BuildConfig)'
       continueOnError: true
-      condition: and(always(), eq(variables['BinlogRedactionSucceeded'], 'true'))
+      condition: always()
   - ${{ if eq(parameters.enableBuildRetry, 'true') }}:
     - task: CopyFiles@2
       displayName: Gather buildconfiguration for build retry

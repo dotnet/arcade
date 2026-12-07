@@ -13,7 +13,6 @@ steps:
   inputs:
     targetType: inline
     script: |
-      Write-Host '##vso[task.setvariable variable=BinlogRedactionSucceeded]false'
       New-Item -ItemType Directory $(System.DefaultWorkingDirectory)/PostBuildLogs/${{parameters.StageLabel}}/${{parameters.JobLabel}}/
       Move-Item -Path $(System.DefaultWorkingDirectory)/artifacts/log/Debug/* $(System.DefaultWorkingDirectory)/PostBuildLogs/${{parameters.StageLabel}}/${{parameters.JobLabel}}/
   continueOnError: true
@@ -46,7 +45,7 @@ steps:
     SourceFolder: '$(System.DefaultWorkingDirectory)/PostBuildLogs'
     Contents: '**'
     TargetFolder: '$(Build.ArtifactStagingDirectory)/PostBuildLogs'
-  condition: and(always(), eq(variables['BinlogRedactionSucceeded'], 'true'))
+  condition: always()
 
 - template: /eng/common/core-templates/steps/publish-pipeline-artifacts.yml
   parameters:
@@ -56,6 +55,6 @@ steps:
       targetPath: '$(Build.ArtifactStagingDirectory)/PostBuildLogs'
       artifactName: PostBuildLogs_${{ parameters.StageLabel }}_${{ parameters.JobLabel }}_Attempt$(System.JobAttempt)
       continueOnError: true
-      condition: and(always(), eq(variables['BinlogRedactionSucceeded'], 'true'))
+      condition: always()
       retryCountOnTaskFailure: 10 # for any files being locked
       isProduction: false # logs are non-production artifacts

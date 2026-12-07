@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 
-if [[ -n "${SYSTEM_TEAMFOUNDATIONCOLLECTIONURI:-}" ]]; then
-  echo '##vso[task.setvariable variable=BinlogRedactionSucceeded]false'
-fi
-
 # Redacts secrets from all binlogs under the input path, in place.
 #
 # Usage: redact-logs.sh --input <path> [--binlog-tool-version <version>] [--tokens-file <path>]
@@ -85,17 +81,11 @@ fi
 
 if [[ ! -d "$input_path" ]]; then
   echo "No binlogs found under '$input_path'. Nothing to redact."
-  if [[ -n "${SYSTEM_TEAMFOUNDATIONCOLLECTIONURI:-}" ]]; then
-    echo '##vso[task.setvariable variable=BinlogRedactionSucceeded]true'
-  fi
   exit 0
 fi
-binlog=$(find "$input_path" -type f -name '*.binlog' -print -quit) || exit 1
+binlog=$(find -H "$input_path" -type f -name '*.binlog' -print -quit) || exit 1
 if [[ -z "$binlog" ]]; then
   echo "No binlogs found under '$input_path'. Nothing to redact."
-  if [[ -n "${SYSTEM_TEAMFOUNDATIONCOLLECTIONURI:-}" ]]; then
-    echo '##vso[task.setvariable variable=BinlogRedactionSucceeded]true'
-  fi
   exit 0
 fi
 
@@ -167,6 +157,3 @@ else
 fi
 
 echo 'done.'
-if [[ -n "${SYSTEM_TEAMFOUNDATIONCOLLECTIONURI:-}" ]]; then
-  echo '##vso[task.setvariable variable=BinlogRedactionSucceeded]true'
-fi
