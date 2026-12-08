@@ -48,6 +48,88 @@ stages:
 - stage: build
   displayName: Build
   jobs:
+  # DO NOT MERGE: temporary probe of the job access token's effective identity and test-management permissions.
+  - job: ProbeAccessToken
+    displayName: '[DO NOT MERGE] Probe System.AccessToken permissions'
+    timeoutInMinutes: 10
+    pool:
+      name: $(DncEngPublicBuildPool)
+      demands: ImageOverride -equals windows.vs2026.amd64.open
+    steps:
+    - checkout: none
+    - pwsh: |
+        $ErrorActionPreference = 'Continue'
+        $tok = $env:SYSTEM_ACCESSTOKEN
+        $org = $env:COLLECTION_URI.TrimEnd('/')
+        $orgName = ([Uri]$org).AbsolutePath.Trim('/')
+        $tcm = "https://vstmr.dev.azure.com/$orgName"
+        $proj = $env:TEAM_PROJECT
+        $buildId = $env:BUILD_ID
+
+        function Decode([string]$s) {
+          $s = $s.Replace('-', '+').Replace('_', '/')
+          switch ($s.Length % 4) { 2 { $s += '==' } 3 { $s += '=' } }
+          [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s))
+        }
+
+        Write-Host "=== Token shape ==="
+        $parts = $tok.Split('.')
+        Write-Host "Segments: $($parts.Count); length: $($tok.Length)"
+        if ($parts.Count -eq 3) {
+          Write-Host "Header: $(Decode $parts[0])"
+          $claims = Decode $parts[1] | ConvertFrom-Json
+          foreach ($p in $claims.PSObject.Properties) { Write-Host ("Claim {0} = {1}" -f $p.Name, ($p.Value -join ' ')) }
+        }
+
+        function Probe([string]$method, [string]$url, [string]$body, [string]$scheme = 'Bearer') {
+          $auth = if ($scheme -eq 'Basic') { 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes(":$tok")) } else { "Bearer $tok" }
+          $h = @{ Authorization = $auth; 'X-TFS-FedAuthRedirect' = 'Suppress'; Accept = 'application/json' }
+          $p = @{ Method = $method; Uri = $url; Headers = $h; SkipHttpErrorCheck = $true; MaximumRedirection = 0; ContentType = 'application/json' }
+          if ($body) { $p.Body = $body }
+          try {
+            $r = Invoke-WebRequest @p
+            $c = [string]$r.Content
+            if ("$($r.Headers['Content-Type'])" -match 'html') { $c = '[html omitted]' }
+            if ($c.Length -gt 800) { $c = $c.Substring(0, 800) + '...' }
+            Write-Host "[$scheme] $method $url -> $([int]$r.StatusCode) userData=$($r.Headers['X-VSS-UserData']) e2e=$($r.Headers['X-VSS-E2EID'])"
+            Write-Host "    $c"
+            return $r
+          } catch {
+            Write-Host "[$scheme] $method $url -> EXCEPTION $($_.Exception.Message)"
+          }
+        }
+
+        Write-Host "=== Identity ==="
+        foreach ($s in 'Bearer', 'Basic') {
+          $r = Probe GET "$org/_apis/connectionData?connectOptions=1&lastChangeId=-1&lastChangeId64=-1" $null $s
+          if ($r -and [int]$r.StatusCode -eq 200) {
+            $cd = $r.Content | ConvertFrom-Json
+            Write-Host "    authenticatedUser: $($cd.authenticatedUser.id) '$($cd.authenticatedUser.providerDisplayName)' descriptor=$($cd.authenticatedUser.descriptor)"
+            Write-Host "    authorizedUser:    $($cd.authorizedUser.id) '$($cd.authorizedUser.providerDisplayName)' descriptor=$($cd.authorizedUser.descriptor)"
+          }
+        }
+
+        Write-Host "=== Reads ==="
+        Probe GET "$org/$proj/_apis/build/builds/$buildId`?api-version=7.1" | Out-Null
+        Probe GET "$org/$proj/_apis/test/runs?buildUri=vstfs:///Build/Build/$buildId&api-version=7.1" | Out-Null
+        Probe GET "$tcm/$proj/_apis/testresults/tags?buildId=$buildId&api-version=7.1-preview.1" | Out-Null
+
+        $runBody = @{ name = 'token-probe (safe to ignore)'; automated = $true; build = @{ id = "$buildId" }; state = 'InProgress' } | ConvertTo-Json
+
+        Write-Host "=== Create test run: dev.azure.com _apis/test/runs ==="
+        $r = Probe POST "$org/$proj/_apis/test/runs?api-version=7.1" $runBody
+        if ($r -and [int]$r.StatusCode -eq 200) { $id = ($r.Content | ConvertFrom-Json).id; Probe DELETE "$org/$proj/_apis/test/runs/$id`?api-version=7.1" | Out-Null }
+
+        Write-Host "=== Create test run: vstmr _apis/testresults/runs ==="
+        $r = Probe POST "$tcm/$proj/_apis/testresults/runs?api-version=7.1-preview.1" $runBody
+        if ($r -and [int]$r.StatusCode -eq 200) { $id = ($r.Content | ConvertFrom-Json).id; Probe DELETE "$tcm/$proj/_apis/testresults/runs/$id`?api-version=7.1-preview.1" | Out-Null }
+      displayName: Probe token identity and test permissions
+      env:
+        SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+        COLLECTION_URI: $(System.CollectionUri)
+        TEAM_PROJECT: $(System.TeamProject)
+        BUILD_ID: $(Build.BuildId)
+
   - template: /eng/common/templates/jobs/jobs.yml
     parameters:
       artifacts:
