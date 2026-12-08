@@ -97,8 +97,7 @@ internal sealed class AzureDevOpsService : IAzureDevOpsService, IAzureDevOpsResu
 
     private void InitializeClient()
     {
-        string encodedToken = Convert.ToBase64String(Encoding.UTF8.GetBytes("unused:" + _options.SystemAccessToken));
-        _azdoClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", encodedToken);
+        _azdoClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _options.SystemAccessToken);
         _azdoClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _azdoClient.DefaultRequestHeaders.UserAgent.Add(
             new ProductInfoHeaderValue(

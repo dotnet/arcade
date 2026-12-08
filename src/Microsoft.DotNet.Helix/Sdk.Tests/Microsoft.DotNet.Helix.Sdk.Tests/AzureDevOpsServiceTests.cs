@@ -27,7 +27,7 @@ public class AzureDevOpsServiceTests
     private const string HelixJobTag = "helixjobf79561f86c134e869c6f0527cd707a54";
 
     [Fact]
-    public async Task ResultUploadsIncludeVersionedUserAgent()
+    public async Task ResultUploadsIncludeVersionedUserAgentAndOAuthToken()
     {
         var handler = new RecordingHttpMessageHandler(_ =>
             new HttpResponseMessage(HttpStatusCode.OK)
@@ -46,6 +46,8 @@ public class AzureDevOpsServiceTests
             .InformationalVersion;
         handler.Requests.Should().ContainSingle().Which.Headers.UserAgent.ToString()
             .Should().Be($"dotnet-helix-job-monitor/{productVersion}");
+        handler.Requests[0].Headers.Authorization.Scheme.Should().Be("Bearer");
+        handler.Requests[0].Headers.Authorization.Parameter.Should().Be("token");
     }
 
     [Fact]
