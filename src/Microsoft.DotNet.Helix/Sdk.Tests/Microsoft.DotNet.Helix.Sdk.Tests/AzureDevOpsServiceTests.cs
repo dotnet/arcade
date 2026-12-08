@@ -48,6 +48,7 @@ public class AzureDevOpsServiceTests
             .Should().Be($"dotnet-helix-job-monitor/{productVersion}");
         handler.Requests[0].Headers.Authorization.Scheme.Should().Be("Bearer");
         handler.Requests[0].Headers.Authorization.Parameter.Should().Be("token");
+        handler.Requests[0].Headers.GetValues("X-TFS-FedAuthRedirect").Should().Equal("Suppress");
     }
 
     [Fact]
@@ -290,6 +291,29 @@ public class AzureDevOpsServiceTests
             .And.NotContain("private-cookie")
             .And.NotContain("private-header")
             .And.NotContain(handler.Requests.Single().Headers.Authorization.Parameter);
+        handler.Requests.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task CreateTestRunAsync_HtmlSignInResponseIncludesDiagnosticsWithoutPageContents()
+    {
+        var handler = new RecordingHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.NonAuthoritativeInformation)
+            {
+                Content = new StringContent("<html>private-sign-in-page</html>", System.Text.Encoding.UTF8, "text/html"),
+                RequestMessage = new HttpRequestMessage(HttpMethod.Get, "https://example.com/signin?private-query")
+            });
+        using var service = new AzureDevOpsService(CreateOptions(), NullLogger.Instance, new HttpClient(handler));
+
+        Func<Task> action = () => service.CreateTestRunAsync("Test Run", CancellationToken.None);
+
+        var exception = (await action.Should().ThrowAsync<TerminalError>()).Which;
+        exception.Message.Should().Contain("POST")
+            .And.Contain("203 Non-Authoritative Information")
+            .And.Contain("Content-Type: text/html")
+            .And.Contain("Response URI: https://example.com/signin.")
+            .And.NotContain("private-sign-in-page")
+            .And.NotContain("private-query");
         handler.Requests.Should().ContainSingle();
     }
 
