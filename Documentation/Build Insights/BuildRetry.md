@@ -10,7 +10,7 @@ Build Insights can retry failed Azure DevOps builds that match a retry rule. For
 
    ```yaml
    - task: PublishPipelineArtifact@1
-     condition: succeededOrFailed()
+     condition: and(succeededOrFailed(), eq(variables['System.JobAttempt'], '1'))
      inputs:
        targetPath: $(System.DefaultWorkingDirectory)/eng/BuildConfiguration
        artifactName: BuildConfiguration
