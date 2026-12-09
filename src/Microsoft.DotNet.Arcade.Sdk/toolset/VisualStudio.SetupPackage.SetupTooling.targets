@@ -32,10 +32,11 @@
     Overrides SetPayloadInfo target defined in Microsoft.VisualStudio.Setup.Tools.targets.
     Invokes vsman.exe directly since the SetBulkPayloadInfo task requires a .NET Framework task host,
     which is not available in .NET Core MSBuild.
+    SBOM files are included in Inputs since their content changes may not change the manifest.
   -->
   <Target Name="SetPayloadInfo"
           DependsOnTargets="$(SetPayloadInfoDependsOn);ComputePackagesToSetPayloadInfo"
-          Inputs="@(ManifestsToSetPayloadInfo);$(ManifestToolPath)\vsman.exe"
+          Inputs="@(ManifestsToSetPayloadInfo);@(ManifestsToSetPayloadInfo->'%(SBOMFileLocation)');$(ManifestToolPath)\vsman.exe"
           Outputs="@(ManifestsToSetPayloadInfo->'%(ResolvedPath)')">
 
     <ItemGroup>
