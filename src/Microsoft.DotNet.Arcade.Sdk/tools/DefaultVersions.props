@@ -62,6 +62,13 @@
   </PropertyGroup>
 
   <!--
+    Visual Studio setup tooling is only available on Windows.
+  -->
+  <PropertyGroup Condition="'$(OS)' != 'Windows_NT'">
+    <UsingToolDotnetVSSDK>false</UsingToolDotnetVSSDK>
+  </PropertyGroup>
+
+  <!--
     Default versions
   -->
   <PropertyGroup>
