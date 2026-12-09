@@ -574,7 +574,7 @@ targets file will be available within the `.nuspec` file via variable `$SourceLi
 
 Building Visual Studio components is an opt-in feature of the Arcade SDK. Property `UsingToolVSSDK` needs to be set to `true` in the `Versions.props` file.  You need to build using framework MSBuild when building VSIX packages.  To build using framework MSBuild, [specify the MSBuild engine](https://github.com/dotnet/arcade/blob/0916e2d4f072d0a87db15803ce5572ff687354d4/eng/common/build.ps1#L68) as VS when building.
 
-Visual Studio build support (`VisualStudio.props` and `VisualStudio.targets`) is only imported when property `ImportVisualStudioTargets` is `true`. By default it is `true` when building with framework MSBuild and `false` when building with `dotnet build`. Repos that support building Visual Studio components with `dotnet build` can set `ImportVisualStudioTargets` to `true` in the `Versions.props` file.
+Visual Studio build support is only enabled when building with framework MSBuild or when `UsingToolDotnetVSSDK` is set to `true` in `Versions.props`.
 
 Set `VSSDKTargetPlatformRegRootSuffix` property to specify the root suffix of the VS hive to deploy to.
 
