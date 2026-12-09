@@ -75,6 +75,7 @@ some highlights
   - Azure Pipelines: Orchestrating continuous integration
     - [Goals](AzureDevOps/WritingBuildDefinitions.md)
     - [Onboarding to Azure DevOps](AzureDevOps/AzureDevOpsOnboarding.md)
+    - [Build Insights](Build%20Insights/README.md): Diagnose pull request build and test failures
     - [Choosing a Machine Pool](ChoosingAMachinePool.md)
     - [Migrating from `phase` to `job`](AzureDevOps/PhaseToJobSchemaChange.md) in Pipeline build definitions
     - Tasks and Templates

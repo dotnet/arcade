@@ -1,0 +1,7 @@
+contact_links:
+  - name: Report an infrastructure known issue
+    url: https://build-insights.dot.net/known-issues/new
+    about: Report a recurring build or test failure that affects multiple .NET repositories.
+  - name: Report a Build Insights service issue
+    url: https://github.com/dotnet/build-insights/issues
+    about: Report a bug or request a feature for the Build Insights check or portal (repository access required).
