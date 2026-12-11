@@ -12,7 +12,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Diagnostics;
 using System.Linq;
-using System.Net.Http;
+using Microsoft.DotNet.Signing;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -25,7 +25,6 @@ namespace Microsoft.DotNet.SignTool;
 
 internal class VerifySignatures
 {
-    private static readonly HttpClient client = new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10) });
     internal static SigningStatus IsSignedDeb(TaskLoggingHelper log, string filePath)
     {
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -40,15 +39,13 @@ internal class VerifySignatures
         // https://microsoft.sharepoint.com/teams/prss/esrp/info/SitePages/Linux%20GPG%20Signing.aspx
         try
         {
-            DownloadAndConfigurePublicKeys(tempDir);
-
             string debianBinary = ExtractDebContainerEntry(filePath, "debian-binary", tempDir);
             string controlTar = ExtractDebContainerEntry(filePath, "control.tar", tempDir);
             string dataTar = ExtractDebContainerEntry(filePath, "data.tar", tempDir);
             RunCommand($"cat {debianBinary} {controlTar} {dataTar} > {tempDir}/combined-contents");
 
             string gpgOrigin = ExtractDebContainerEntry(filePath, "_gpgorigin", tempDir);
-            return GPGVerifySignature(gpgOrigin, $"{tempDir}/combined-contents");
+            return GPGVerifySignature(tempDir, gpgOrigin, $"{tempDir}/combined-contents");
         }
         catch(Exception e)
         {
@@ -74,8 +71,6 @@ internal class VerifySignatures
 
         try
         {
-            DownloadAndConfigurePublicKeys(tempDir);
-
             string signableContent = Path.Combine(tempDir, "signableContent");
             string pgpSignableContent = Path.Combine(tempDir, "pgpSignableContent");
 
@@ -98,7 +93,7 @@ internal class VerifySignatures
                 RpmPackage.GetSignableContent(rpmPackageStream).CopyTo(signableContentStream);
             }
 
-            return GPGVerifySignature(pgpSignableContent, signableContent);
+            return GPGVerifySignature(tempDir, pgpSignableContent, signableContent);
         }
         catch (Exception e)
         {
@@ -193,7 +188,7 @@ internal class VerifySignatures
         return certificate.Verify() ? SigningStatus.Signed : SigningStatus.NotSigned;
     }
 
-    private static string RunCommand(string command, bool throwOnError = true)
+    private static string RunCommand(string command)
     {
         var psi = new ProcessStartInfo
         {
@@ -211,7 +206,7 @@ internal class VerifySignatures
             string error = process.StandardError.ReadToEnd();
 
             process.WaitForExit(10000); // 10 seconds
-            if (process.ExitCode != 0 && throwOnError)
+            if (process.ExitCode != 0)
             {
                 throw new Exception($"Command '{command}' failed with exit code {process.ExitCode}");
             }
@@ -221,39 +216,11 @@ internal class VerifySignatures
         }
     }
 
-    private static void DownloadAndConfigurePublicKeys(string tempDir)
+    private static SigningStatus GPGVerifySignature(string tempDir, string signatureFile, string contentFile)
     {
-        string[] keyUrls = new string[]
-        {
-            "https://packages.microsoft.com/keys/microsoft.asc", // SHA-1 Microsoft public key
-            "https://packages.microsoft.com/keys/microsoft-2025.asc", // Microsoft public key for new repos not compatible with SHA-1
-            "https://packages.microsoft.com/keys/microsoft-rolling.asc", // Non-SHA1 Microsoft public keys for non-Azure Linux distributions
-            "https://raw.githubusercontent.com/microsoft/azurelinux/3.0/SPECS/azurelinux-repos/MICROSOFT-RPM-GPG-KEY" // Azure linux public key
-        };
-        foreach (string keyUrl in keyUrls)
-        {
-            string keyPath = Path.Combine(tempDir, Path.GetFileName(keyUrl));
-            using (Stream stream = client.GetStreamAsync(keyUrl).Result)
-            {
-                using (FileStream fileStream = File.Create(keyPath))
-                {
-                    stream.CopyTo(fileStream);
-                }
-            }
-            RunCommand($"gpg --import {keyPath}");
-        }
-    }
-
-    private static SigningStatus GPGVerifySignature(string signatureFile, string contentFile)
-    {
-        // 'gpg --verify' will return a non-zero exit code if the signature is invalid
-        // We don't want to throw an exception in that case, so we pass throwOnError: false
-        string output = RunCommand($"gpg --verify {signatureFile} {contentFile}", throwOnError: false);
-        if (output.Contains("Good signature"))
-        {
-            return SigningStatus.Signed;
-        }
-        return SigningStatus.NotSigned;
+        string home = PgpKeyring.CreateHome(tempDir);
+        var result = PgpKeyring.Run(home, "--verify", "--", signatureFile, contentFile);
+        return result.ExitCode == 0 ? SigningStatus.Signed : SigningStatus.NotSigned;
     }
 
     private static string ExtractDebContainerEntry(string debianPackage, string entryName, string workingDir)

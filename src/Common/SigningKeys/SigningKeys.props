@@ -1,0 +1,7 @@
+<Project>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)PgpKeyring.cs" Link="PgpKeyring.cs" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)microsoft.gpg;$(MSBuildThisFileDirectory)microsoft-2025.gpg;$(MSBuildThisFileDirectory)MICROSOFT-RPM-GPG-KEY.gpg"
+                      LogicalName="SigningKeys.%(Filename).gpg" />
+  </ItemGroup>
+</Project>

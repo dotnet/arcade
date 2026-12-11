@@ -31,6 +31,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="../Common/SigningKeys/release-key-2023.gpg" LogicalName="SigningKeys.release-key-2023.gpg" />
     <EmbeddedResource Update="SignCheckResources.resx"
                       GenerateSource="true"
                       ClassName="Microsoft.SignCheck.SignCheckResources" />
@@ -39,4 +40,5 @@
                       ClassName="Microsoft.SignCheck.Verification.Jar.JarResources" />
   </ItemGroup>
 
+  <Import Project="../Common/SigningKeys/SigningKeys.props" />
 </Project>
