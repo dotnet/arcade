@@ -90,7 +90,8 @@ Useful parameters:
 - `azureSubscription`: workload identity federation service connection name authorized for Helix; required when `useEntraAuthentication` is enabled.
 - `pollingIntervalSeconds`: how often the job monitor checks for new completed jobs.
 - `timeoutInMinutes`: overall timeout for the job monitor.
-- `continueOnError`: allow the pipeline to continue when the monitor job fails. Defaults to `false`.
+- `continueOnError`: allow the pipeline to continue when the monitor job fails. The job is still reported as failed. Defaults to `false`.
+- `monitorStepContinueOnError`: report a failure of the `Monitor Helix Jobs` step, such as failed work items, as a warning. The job completes as succeeded with issues instead of failed, so its GitHub check stays green. Use for non-blocking test runs such as quarantined tests. Setup failures still fail the job. Defaults to `false`.
 - `useFullyQualifiedTestName`: report fully qualified test names to Azure DevOps (see [Fully qualified test names](#fully-qualified-test-names)). Defaults to `true`.
 
 Implementation and semantic design documents are indexed at

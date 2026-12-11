@@ -31,6 +31,14 @@ parameters:
   type: boolean
   default: false
 
+# Whether a failure of the 'Monitor Helix Jobs' step itself (for example, failed work items)
+# should only produce a warning. The job then completes as 'succeeded with issues' rather than
+# 'failed', which keeps its GitHub check green. Use for non-blocking test runs, such as
+# quarantined tests. Setup steps still fail the job.
+- name: monitorStepContinueOnError
+  type: boolean
+  default: false
+
 # NuGet package id of the Helix job monitor tool.
 - name: toolPackageId
   type: string
@@ -245,6 +253,7 @@ jobs:
   - ${{ if eq(parameters.useEntraAuthentication, true) }}:
     - task: AzureCLI@2
       displayName: Monitor Helix Jobs
+      continueOnError: ${{ parameters.monitorStepContinueOnError }}
       inputs:
         azureSubscription: ${{ parameters.azureSubscription }}
         keepAzSessionActive: true
@@ -262,6 +271,7 @@ jobs:
   - ${{ if eq(parameters.useEntraAuthentication, false) }}:
     - bash: bash "$BUILD_SOURCESDIRECTORY/eng/common/run-helix-job-monitor.sh"
       displayName: Monitor Helix Jobs
+      continueOnError: ${{ parameters.monitorStepContinueOnError }}
       env:
         SYSTEM_ACCESSTOKEN: $(System.AccessToken)
         HELIX_ACCESSTOKEN: ${{ parameters.helixAccessToken }}
