@@ -31,11 +31,12 @@ parameters:
   type: boolean
   default: false
 
-# Whether a failure of the 'Monitor Helix Jobs' step itself (for example, failed work items)
-# should only produce a warning. The job then completes as 'succeeded with issues' rather than
-# 'failed', which keeps its GitHub check green. Use for non-blocking test runs, such as
-# quarantined tests. Setup steps still fail the job.
-- name: monitorStepContinueOnError
+# When 'true', ordinary test failures (work items that finished with a non-zero exit code, or
+# with failed test results) are reported as warnings and the monitor completes as
+# 'succeeded with issues'. Infrastructure failures (work items that did not finish normally,
+# abandoned work, timeouts, failed pipeline jobs) still fail the monitor. Use for non-blocking
+# test runs, such as quarantined tests.
+- name: testFailuresAsWarnings
   type: boolean
   default: false
 
@@ -149,6 +150,7 @@ jobs:
     HELIX_MONITOR_POLLING_INTERVAL_SECONDS: ${{ parameters.pollingIntervalSeconds }}
     HELIX_MONITOR_FAIL_ON_FAILED_TESTS: ${{ parameters.failWorkItemsWithFailedTests }}
     HELIX_MONITOR_ALLOW_NO_HELIX_JOBS: ${{ parameters.allowNoHelixJobs }}
+    HELIX_MONITOR_TEST_FAILURES_AS_WARNINGS: ${{ parameters.testFailuresAsWarnings }}
     HELIX_MONITOR_USE_FULLY_QUALIFIED_TEST_NAME: ${{ parameters.useFullyQualifiedTestName }}
     HELIX_MONITOR_TIMEOUT_IN_MINUTES: ${{ parameters.timeoutInMinutes }}
     HELIX_MONITOR_TEST_RESULT_UPLOAD_PARALLELISM: ${{ parameters.testResultUploadParallelism }}
@@ -253,7 +255,6 @@ jobs:
   - ${{ if eq(parameters.useEntraAuthentication, true) }}:
     - task: AzureCLI@2
       displayName: Monitor Helix Jobs
-      continueOnError: ${{ parameters.monitorStepContinueOnError }}
       inputs:
         azureSubscription: ${{ parameters.azureSubscription }}
         keepAzSessionActive: true
@@ -271,7 +272,6 @@ jobs:
   - ${{ if eq(parameters.useEntraAuthentication, false) }}:
     - bash: bash "$BUILD_SOURCESDIRECTORY/eng/common/run-helix-job-monitor.sh"
       displayName: Monitor Helix Jobs
-      continueOnError: ${{ parameters.monitorStepContinueOnError }}
       env:
         SYSTEM_ACCESSTOKEN: $(System.AccessToken)
         HELIX_ACCESSTOKEN: ${{ parameters.helixAccessToken }}
