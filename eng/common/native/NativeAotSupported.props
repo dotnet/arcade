@@ -1,13 +1,16 @@
 <Project>
   <PropertyGroup>
 
-    <!-- Reject unsupported OS via RID prefix match -->
+    <!-- Reject unsupported OS and OpenHarmony cross targets -->
     <_NativeAotSupportedOS Condition="
       '$(TargetOS)' != 'haiku' and
       '$(TargetOS)' != 'illumos' and
       '$(TargetOS)' != 'netbsd' and
       '$(TargetOS)' != 'solaris' and
-      '$(TargetOS)' != 'openharmony'
+      '$(TargetOS)' != 'openharmony' and
+      '$(OSName)' != 'openharmony' and
+      '$(TargetsOpenHarmony)' != 'true' and
+      ('$(RuntimeIdentifier)' == '' or !$(RuntimeIdentifier.StartsWith('openharmony-')))
     ">true</_NativeAotSupportedOS>
 
     <!-- Reject unsupported architectures via RID suffix match -->
