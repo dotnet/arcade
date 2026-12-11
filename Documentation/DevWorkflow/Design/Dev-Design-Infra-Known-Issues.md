@@ -1,4 +1,7 @@
 # Reporting an issue in build analysis check
+
+> **Historical design:** This page and its mockups describe the retired Build Analysis service. For the current workflow, see [Known issues in Build Insights](../../Build%20Insights/KnownIssues.md).
+
 The workflow to report a new known product/infrastructure issue from the build analysis check is:
 
 ![Submitting issue workflow](./assets/Reporting-Issue-WF.png)
