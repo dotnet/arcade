@@ -65,7 +65,7 @@
 
   <!-- external -->
   <ItemGroup>
-    <PackageVersion Include="Azure.Core" Version="1.64.0" />
+    <PackageVersion Include="Azure.Core" Version="1.65.0" />
     <PackageVersion Include="Azure.Identity" Version="1.21.0" />
     <PackageVersion Include="Azure.Storage.Blobs" Version="12.29.1" />
     <PackageVersion Include="coverlet.collector" Version="10.0.1" />
@@ -107,6 +107,17 @@
     <PackageVersion Include="xunit.extensibility.execution" Version="$(XUnitVersion)" />
     <PackageVersion Include="xunit.v3.extensibility.core" Version="$(XUnitV3Version)" />
     <PackageVersion Include="xunit.runner.reporters" Version="$(XUnitVersion)" />
+  </ItemGroup>
+
+  <!-- The arcade-services packages used by the feed projects require .NET 11 dependencies. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Microsoft.DotNet.Build.Tasks.Feed' or '$(MSBuildProjectName)' == 'Microsoft.DotNet.Build.Tasks.Feed.Tests'">
+    <PackageVersion Update="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
+    <PackageVersion Update="Microsoft.Extensions.FileSystemGlobbing" Version="11.0.0" />
+    <PackageVersion Update="Microsoft.Extensions.Http" Version="11.0.0" />
+    <PackageVersion Update="Microsoft.Extensions.Logging.Abstractions" Version="11.0.0" />
+    <PackageVersion Update="Microsoft.Extensions.Logging.Console" Version="11.0.0" />
+    <PackageVersion Update="System.Security.Cryptography.Pkcs" Version="11.0.0" />
+    <PackageVersion Update="System.Security.Cryptography.Xml" Version="11.0.0" />
   </ItemGroup>
 
 </Project>
