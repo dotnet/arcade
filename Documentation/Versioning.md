@@ -163,6 +163,10 @@ If build property `AutoGenerateAssemblyVersion` is _true_ then _File Version_ is
 | **FILE_PATCH**        | (**PATCH** % 100) * 100 + `yy`                    |
 | **FILE_REVISION**     | (50 * `mm` + `dd`) * 100 + `r`                    |
 
+`r` must be in the range [0, 1899], which keeps **FILE_REVISION** within the range reserved for the month and below 65535.
+Each day reserves only 100 values, so a build with `r` of 100 or higher can produce a file version (and **PATCH_NUMBER**)
+equal to or higher than builds of the following days. The build logs a high-importance message when this happens.
+
 ## Recommended Settings
 
 It is recommended for **global tools** projects to build assemblies with auto-generated assembly version and pack as _release-only_ packages, 
