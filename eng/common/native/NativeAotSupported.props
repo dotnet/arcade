@@ -1,16 +1,20 @@
 <Project>
   <PropertyGroup>
 
-    <!-- Reject unsupported OS and OpenHarmony cross targets -->
+    <!-- Reject unsupported OS and OpenHarmony cross targets.
+         TargetOS is canonical. TargetRid/PortableTargetRid catch consumers that
+         carry the target RID without setting TargetOS, and RuntimeIdentifier
+         covers project-level RID inference. -->
     <_NativeAotSupportedOS Condition="
       '$(TargetOS)' != 'haiku' and
       '$(TargetOS)' != 'illumos' and
       '$(TargetOS)' != 'netbsd' and
       '$(TargetOS)' != 'solaris' and
       '$(TargetOS)' != 'openharmony' and
-      '$(OSName)' != 'openharmony' and
       '$(TargetsOpenHarmony)' != 'true' and
-      ('$(RuntimeIdentifier)' == '' or !$(RuntimeIdentifier.StartsWith('openharmony-')))
+      ('$(TargetRid)' == '' or !$(TargetRid.StartsWith('openharmony'))) and
+      ('$(PortableTargetRid)' == '' or !$(PortableTargetRid.StartsWith('openharmony'))) and
+      ('$(RuntimeIdentifier)' == '' or !$(RuntimeIdentifier.StartsWith('openharmony')))
     ">true</_NativeAotSupportedOS>
 
     <!-- Reject unsupported architectures via RID suffix match -->
