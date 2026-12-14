@@ -142,6 +142,8 @@ esac
 if [[ -z "$__RootfsDir" ]]; then
     __RootfsDir="$__CrossDir/../../../.tools/rootfs/$__BuildArch"
 fi
+mkdir -p "$__RootfsDir"
+__RootfsDir="$(cd "$__RootfsDir" && pwd)"
 
 # Prints field <n> (3=version, 4=url, 5=sha256) of the entry for <name>. The most specific
 # row wins: '<arch>-<libc>', then '<arch>', then '*-<libc>', then '*'.
@@ -163,6 +165,7 @@ __WorkDir="$(mktemp -d)"
 trap 'rm -rf "$__WorkDir"' EXIT
 __CacheDir="${__CacheDir:-$__WorkDir/cache}"
 mkdir -p "$__CacheDir"
+__CacheDir="$(cd "$__CacheDir" && pwd)"
 JOBS="${MAXJOBS:-$(getconf _NPROCESSORS_ONLN)}"
 
 ensureDownloadTool()
