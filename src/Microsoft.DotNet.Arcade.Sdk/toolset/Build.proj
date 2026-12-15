@@ -189,8 +189,7 @@
 
     <MSBuild Projects="$(InternalToolsRestoreProject)"
       Targets="Restore"
-      Properties="@(_CommonProps);RestoreConfigFile=$(InternalToolsRestoreConfig)"
-      Condition="'$(Restore)' == 'true'" />
+      Properties="@(_CommonProps);RestoreConfigFile=$(InternalToolsRestoreConfig)" />
   </Target>
 
   <Import Project="InstallDotNetCore.targets" Condition="'$(DotNetBuildSourceOnly)' != 'true'" />
@@ -205,21 +204,11 @@
     This target is intentionally declared after all other targets and imports that hook onto the Restore target
     (e.g. internal tooling restore, .NET runtime installation and repo specific targets in Tools.props and Build.props)
     so that it runs after them.
-
-    MSBuild caches SDK resolution results (including workloads) for the duration of the restore phase. Repos with targets
-    chained after the Restore target that modify the .NET SDK or workload installation (e.g. install workloads) can set
-    RestoreProjectsToBuildInRestorePhase to false to restore the projects to build before the Execute target instead.
   -->
-  <PropertyGroup>
-    <_RestoreProjectsToBuildAfterTargets Condition="'$(RestoreProjectsToBuildInRestorePhase)' != 'false'">Restore</_RestoreProjectsToBuildAfterTargets>
-    <_RestoreProjectsToBuildBeforeTargets Condition="'$(RestoreProjectsToBuildInRestorePhase)' == 'false'">Execute</_RestoreProjectsToBuildBeforeTargets>
-  </PropertyGroup>
 
   <Target Name="RestoreProjectsToBuild"
-          AfterTargets="$(_RestoreProjectsToBuildAfterTargets)"
-          BeforeTargets="$(_RestoreProjectsToBuildBeforeTargets)"
-          DependsOnTargets="_ValidateBuildInputs"
-          Condition="'$(Restore)' == 'true'">
+          AfterTargets="Restore"
+          DependsOnTargets="_ValidateBuildInputs">
     <PropertyGroup>
       <!-- 'IsRunningFromVisualStudio' may be true even when running msbuild.exe from command line. This generally means that MSBuild is from a Visual Studio installation and therefore we need to find NuGet.targets in a different location. -->
       <_NuGetRestoreTargets Condition="Exists('$(MSBuildToolsPath)\NuGet.targets')" >$(MSBuildToolsPath)\NuGet.targets</_NuGetRestoreTargets>
@@ -268,8 +257,7 @@
              Targets="_IsProjectRestoreSupported"
              SkipNonexistentTargets="true"
              BuildInParallel="true"
-             Condition="'$(RestoreUsingNuGetTargets)' != 'false' and '%(ProjectToBuild.Extension)' != '.sln' and '%(ProjectToBuild.Extension)' != '.slnf' and '%(ProjectToBuild.Extension)' != '.slnx' and '$(RestoreUseStaticGraphEvaluation)' != 'true' and '$(Restore)' == 'true'">
-
+             Condition="'$(RestoreUsingNuGetTargets)' != 'false' and '%(ProjectToBuild.Extension)' != '.sln' and '%(ProjectToBuild.Extension)' != '.slnf' and '%(ProjectToBuild.Extension)' != '.slnx' and '$(RestoreUseStaticGraphEvaluation)' != 'true'">
       <Output TaskParameter="TargetOutputs" ItemName="_ProjectToRestoreWithNuGet" />
     </MSBuild>
 
@@ -316,8 +304,7 @@
              RemoveProperties="$(_RestoreRemoveProps)"
              Targets="Restore"
              SkipNonexistentTargets="true"
-             BuildInParallel="%(_ProjectToRestore.RestoreInParallel)"
-             Condition="'$(Restore)' == 'true'"/>
+             BuildInParallel="%(_ProjectToRestore.RestoreInParallel)" />
   </Target>
 
   <Target Name="Execute" DependsOnTargets="_ValidateBuildInputs">
