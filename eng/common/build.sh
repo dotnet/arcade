@@ -279,6 +279,7 @@ function Build {
     $check \
     /p:Configuration=$configuration \
     /p:RepoRoot="$repo_root" \
+    /p:Restore=$restore \
     /p:Build=$build \
     /p:DotNetBuild=$product_build \
     /p:DotNetBuildSourceOnly=$source_build \
