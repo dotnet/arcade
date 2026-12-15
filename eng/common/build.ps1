@@ -142,7 +142,6 @@ function Build {
     $check `
     /p:Configuration=$configuration `
     /p:RepoRoot=$RepoRoot `
-    /p:Restore=$restore `
     /p:DeployDeps=$deployDeps `
     /p:Build=$build `
     /p:Rebuild=$rebuild `
