@@ -368,6 +368,12 @@ public abstract class PublishArtifactsInManifestBase : Microsoft.Build.Utilities
     /// <returns>True if that asset didn't have the informed location recorded already.</returns>
     private bool TryAddAssetLocation(string assetId, string assetVersion, ReadOnlyDictionary<string, Asset> buildAssets, TargetFeedConfig feedConfig, LocationType assetLocationType)
     {
+        // Mirror feeds (e.g. dnceng-feeds) are not recorded as asset locations; consumers keep using the original feed.
+        if (feedConfig.IsMirror)
+        {
+            return false;
+        }
+
         Asset assetRecord = string.IsNullOrEmpty(assetVersion) ? 
             LookupAsset(assetId, buildAssets) : 
             LookupAsset(assetId, assetVersion, buildAssets);

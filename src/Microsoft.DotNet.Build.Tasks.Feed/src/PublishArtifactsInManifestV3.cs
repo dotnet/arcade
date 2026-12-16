@@ -162,7 +162,8 @@ public class PublishArtifactsInManifestV3 : PublishArtifactsInManifestBase
                     flatten: targetChannelConfig.Flatten,
                     log: Log);
 
-                var targetFeedConfigs = targetFeedsSetup.Setup();
+                // Also publish everything that targets a dnceng public feed to the same-named feed in dnceng-feeds.
+                var targetFeedConfigs = new DncengFeedsMirror(FeedKeys, BuildEngine).AddMirrors(targetFeedsSetup.Setup());
 
                 // No target feeds to publish to, very likely this is an error
                 if (!targetFeedConfigs.Any())

@@ -29,6 +29,18 @@ public class PublishingConstants
     public static readonly string AzDoNuGetFeedPattern =
         @"https://pkgs.dev.azure.com/(?<account>[a-zA-Z0-9-]+)/(?<visibility>[a-zA-Z0-9-]+/)?_packaging/(?<feed>.+)/nuget/v3/index.json";
 
+    /// <summary>
+    /// Azure DevOps organization whose public feeds are mirrored to <see cref="DncengFeedsOrganization"/>.
+    /// </summary>
+    public const string DncengOrganization = "dnceng";
+
+    /// <summary>
+    /// Azure DevOps organization that hosts a same-named copy of every dnceng public feed.
+    /// Packages published to https://pkgs.dev.azure.com/dnceng/public/_packaging/<feed>/... are also
+    /// published to https://pkgs.dev.azure.com/dnceng-feeds/public/_packaging/<feed>/...
+    /// </summary>
+    public const string DncengFeedsOrganization = "dnceng-feeds";
+
     public static readonly TargetFeedContentType[] InstallersAndSymbols =
     [
         TargetFeedContentType.OSX,
