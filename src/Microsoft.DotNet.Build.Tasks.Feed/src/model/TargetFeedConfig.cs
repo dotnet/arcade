@@ -82,7 +82,8 @@ public class TargetFeedConfig
 
     /// <summary>
     /// If true, this feed is a mirror of another target feed (for example the same-named feed in the
-    /// dnceng-feeds organization). Assets are published to it, but its locations are not recorded in BAR.
+    /// dnceng-feeds organization). Assets are published to it, and its locations are recorded in BAR alongside
+    /// the original feed's locations, but only for assets that were successfully pushed to the mirror.
     /// </summary>
     public bool IsMirror { get; }
 
