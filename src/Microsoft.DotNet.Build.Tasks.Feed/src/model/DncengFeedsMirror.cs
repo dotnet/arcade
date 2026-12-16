@@ -15,6 +15,7 @@ namespace Microsoft.DotNet.Build.Tasks.Feed.Model;
 /// dnceng organization's public project. The mirror feed has the same name as the original feed:
 /// https://pkgs.dev.azure.com/dnceng/public/_packaging/&lt;feed&gt;/... is mirrored to
 /// https://pkgs.dev.azure.com/dnceng-feeds/public/_packaging/&lt;feed&gt;/...
+/// Legacy https://dnceng.pkgs.visualstudio.com/public/_packaging/&lt;feed&gt;/... URLs are mirrored the same way.
 /// </summary>
 public class DncengFeedsMirror
 {
@@ -79,7 +80,8 @@ public class DncengFeedsMirror
                 continue;
             }
 
-            string token = GetMirrorFeedKey();
+            // Same-named feeds are reused, so the mirror URL is known before isolated feeds are created.
+            string token = GetMirrorFeedKey(GetDncengFeedsFeedUrl(feedName));
             string mirrorUrl = feedConfig.Isolated
                 ? EnsureMirrorFeedExists(feedName, token)
                 : GetDncengFeedsFeedUrl(feedName);
@@ -116,14 +118,16 @@ public class DncengFeedsMirror
         return url;
     }
 
-    private string GetMirrorFeedKey()
+    private string GetMirrorFeedKey(string mirrorUrl)
     {
-        // Only match keys for the dnceng-feeds organization itself. A plain prefix match would let a
-        // "https://pkgs.dev.azure.com/dnceng" key apply to "https://pkgs.dev.azure.com/dnceng-feeds".
+        // Use the longest key that is a prefix of the mirror feed URL, but only keys for the dnceng-feeds
+        // organization itself. A plain prefix match would let a "https://pkgs.dev.azure.com/dnceng" key
+        // apply to "https://pkgs.dev.azure.com/dnceng-feeds".
         string orgUrl = $"https://pkgs.dev.azure.com/{PublishingConstants.DncengFeedsOrganization}";
         string key = _feedKeys
             .Where(kv => kv.Key.TrimEnd('/').Equals(orgUrl, StringComparison.OrdinalIgnoreCase)
-                || kv.Key.StartsWith(orgUrl + "/", StringComparison.OrdinalIgnoreCase))
+                || (kv.Key.StartsWith(orgUrl + "/", StringComparison.OrdinalIgnoreCase)
+                    && mirrorUrl.StartsWith(kv.Key, StringComparison.OrdinalIgnoreCase)))
             .OrderByDescending(kv => kv.Key.Length)
             .Select(kv => kv.Value)
             .FirstOrDefault()?.Trim();
@@ -138,7 +142,7 @@ public class DncengFeedsMirror
             return null;
         }
 
-        Match match = DncengPublicFeedRegex.Match(feedUrl);
+        Match match = DncengPublicFeedRegex.Match(PublishingConstants.NormalizeAzDoFeedUrl(feedUrl));
         return match.Success ? match.Groups["feed"].Value : null;
     }
 

@@ -21,6 +21,8 @@ public class DncengFeedsMirrorTests
 
     [Theory]
     [InlineData(DncengPublicFeed, DncengFeedsPublicFeed)]
+    [InlineData("https://dnceng.pkgs.visualstudio.com/public/_packaging/dotnet-eng/nuget/v3/index.json", DncengFeedsPublicFeed)]
+    [InlineData("https://dnceng.pkgs.visualstudio.com/internal/_packaging/dotnet-eng-internal/nuget/v3/index.json", null)]
     [InlineData(DncengInternalFeed, null)]
     [InlineData(DncengFeedsPublicFeed, null)]
     [InlineData("https://dotnetbuilds.blob.core.windows.net/public", null)]
@@ -80,6 +82,28 @@ public class DncengFeedsMirrorTests
         });
 
         result.Single(f => f.IsMirror).Token.Should().Be("dnceng-feeds-key");
+    }
+
+    [Fact]
+    public void AddMirrorsUsesLongestDncengFeedsKeyMatchingTheMirrorFeed()
+    {
+        const string toolsFeed = "https://pkgs.dev.azure.com/dnceng/public/_packaging/dotnet-tools/nuget/v3/index.json";
+        const string toolsMirrorFeed = "https://pkgs.dev.azure.com/dnceng-feeds/public/_packaging/dotnet-tools/nuget/v3/index.json";
+        var mirror = new DncengFeedsMirror(
+            ImmutableDictionary<string, string>.Empty
+                .Add("https://pkgs.dev.azure.com/dnceng", "dnceng-key")
+                .Add("https://pkgs.dev.azure.com/dnceng-feeds", "dnceng-feeds-key")
+                .Add("https://pkgs.dev.azure.com/dnceng-feeds/public/_packaging/dotnet-tools", "dotnet-tools-key"),
+            (feedName, token) => throw new System.InvalidOperationException("No feed should be created"));
+
+        List<TargetFeedConfig> result = mirror.AddMirrors(new[]
+        {
+            new TargetFeedConfig(TargetFeedContentType.Package, DncengPublicFeed, FeedType.AzDoNugetFeed, "dnceng-key"),
+            new TargetFeedConfig(TargetFeedContentType.Package, toolsFeed, FeedType.AzDoNugetFeed, "dnceng-key"),
+        });
+
+        result.Single(f => f.IsMirror && f.TargetURL == DncengFeedsPublicFeed).Token.Should().Be("dnceng-feeds-key");
+        result.Single(f => f.IsMirror && f.TargetURL == toolsMirrorFeed).Token.Should().Be("dotnet-tools-key");
     }
 
     [Fact]

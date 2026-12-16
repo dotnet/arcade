@@ -29,6 +29,29 @@ public class PublishingConstants
     public static readonly string AzDoNuGetFeedPattern =
         @"https://pkgs.dev.azure.com/(?<account>[a-zA-Z0-9-]+)/(?<visibility>[a-zA-Z0-9-]+/)?_packaging/(?<feed>.+)/nuget/v3/index.json";
 
+    // Matches legacy Azure DevOps feed URLs like
+    // https://dnceng.pkgs.visualstudio.com/public/_packaging/public-feed-name/nuget/v3/index.json
+    private static readonly Regex LegacyAzDoFeedUrlRegex = new Regex(
+        @"^https://(?<account>[a-zA-Z0-9-]+)\.pkgs\.visualstudio\.com/(?<rest>.*)$",
+        RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Converts a legacy https://&lt;org&gt;.pkgs.visualstudio.com/... feed URL to the equivalent
+    /// https://pkgs.dev.azure.com/&lt;org&gt;/... URL. Other URLs are returned unchanged.
+    /// </summary>
+    public static string NormalizeAzDoFeedUrl(string feedUrl)
+    {
+        if (string.IsNullOrEmpty(feedUrl))
+        {
+            return feedUrl;
+        }
+
+        Match match = LegacyAzDoFeedUrlRegex.Match(feedUrl);
+        return match.Success
+            ? $"https://pkgs.dev.azure.com/{match.Groups["account"].Value}/{match.Groups["rest"].Value}"
+            : feedUrl;
+    }
+
     /// <summary>
     /// Azure DevOps organization whose public feeds are mirrored to <see cref="DncengFeedsOrganization"/>.
     /// </summary>
