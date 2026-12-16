@@ -282,7 +282,7 @@ public class SetupTargetFeedConfigV3 : SetupTargetFeedConfigBase
     {
         foreach (var prefix in FeedKeys.Keys.OrderByDescending(f => f.Length))
         {
-            if (feed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            if (PublishingConstants.IsFeedUrlPrefixMatch(feed, prefix))
             {
                 return FeedKeys[prefix];
             }

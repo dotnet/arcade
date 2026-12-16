@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using Microsoft.DotNet.Build.Manifest;
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.ComponentModel;
@@ -50,6 +51,29 @@ public class PublishingConstants
         return match.Success
             ? $"https://pkgs.dev.azure.com/{match.Groups["account"].Value}/{match.Groups["rest"].Value}"
             : feedUrl;
+    }
+
+    private static readonly Regex AzDoOrganizationRegex = new Regex(
+        @"^https://(?:pkgs\.dev\.azure\.com/(?<account>[^/]+)|(?<account>[^/.]+)\.pkgs\.visualstudio\.com)",
+        RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Returns true if <paramref name="prefix"/> is a prefix of <paramref name="feedUrl"/> and does not end
+    /// partway through the feed's Azure DevOps organization name. For example, a
+    /// "https://pkgs.dev.azure.com/dnceng" prefix does not match a "https://pkgs.dev.azure.com/dnceng-feeds/..." feed.
+    /// </summary>
+    public static bool IsFeedUrlPrefixMatch(string feedUrl, string prefix)
+    {
+        if (!feedUrl.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        Match feedOrg = AzDoOrganizationRegex.Match(feedUrl);
+        Match prefixOrg = AzDoOrganizationRegex.Match(prefix);
+        return !feedOrg.Success
+            || !prefixOrg.Success
+            || feedOrg.Groups["account"].Value.Equals(prefixOrg.Groups["account"].Value, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
