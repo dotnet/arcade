@@ -173,10 +173,12 @@ public class SetupTargetFeedConfigV3 : SetupTargetFeedConfigBase
                     feed = newFeed;
                 }
                 // Legacy https://<org>.pkgs.visualstudio.com URLs are the same feeds as https://pkgs.dev.azure.com/<org>.
-                feed = PublishingConstants.NormalizeAzDoFeedUrl(feed);
+                // A key for the URL as given wins; otherwise use a key for the canonical URL.
+                var canonicalFeed = PublishingConstants.NormalizeAzDoFeedUrl(feed);
                 // Trim so an incidental-whitespace or whitespace-only key follows the Entra
                 // fallback path below instead of failing later when building auth headers.
-                var key = GetFeedKey(feed)?.Trim();
+                var key = (GetFeedKey(feed) ?? GetFeedKey(canonicalFeed))?.Trim();
+                feed = canonicalFeed;
 
                 var feedType = feed.StartsWith("https://pkgs.dev.azure.com")
                     ? FeedType.AzDoNugetFeed : FeedType.AzureStorageContainer;

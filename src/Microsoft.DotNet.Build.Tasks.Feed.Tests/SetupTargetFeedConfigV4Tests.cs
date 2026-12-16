@@ -442,9 +442,15 @@ public class SetupTargetFeedConfigV4Tests
         azdoFeeds.Should().OnlyContain(f => f.Token == null);
     }
 
-    [Fact]
-    public void LegacyAzureDevOpsFeedUrlsAreNormalizedAndPublishedAsAzDoNuGetFeeds()
+    [Theory]
+    [InlineData(false, AzureDevOpsFeedsKey)]
+    [InlineData(true, "LegacyFeedKey")]
+    public void LegacyAzureDevOpsFeedUrlsAreNormalizedAndPublishedAsAzDoNuGetFeeds(bool useLegacyFeedKey, string expectedKey)
     {
+        var legacyKey = new TaskItem("https://dnceng.pkgs.visualstudio.com");
+        legacyKey.SetMetadata("Key", "LegacyFeedKey");
+        ITaskItem[] feedKeys = useLegacyFeedKey ? [.. FeedKeys, legacyKey] : FeedKeys;
+
         var shippingOverride = new TaskItem("shipping-packages");
         shippingOverride.SetMetadata("Replacement", "https://dnceng.pkgs.visualstudio.com/public/_packaging/dotnet-eng/nuget/v3/index.json");
 
@@ -454,7 +460,7 @@ public class SetupTargetFeedConfigV4Tests
             isInternalBuild: false,
             repositoryName: "test-repo",
             commitSha: "c0c0c0c0",
-            FeedKeys,
+            feedKeys,
             [shippingOverride],
             [$"{LatestLinkShortUrlPrefix}/{BuildQuality}"],
             new MockBuildEngine(),
@@ -468,6 +474,6 @@ public class SetupTargetFeedConfigV4Tests
         shippingFeeds.Should().OnlyContain(f =>
             f.TargetURL == "https://pkgs.dev.azure.com/dnceng/public/_packaging/dotnet-eng/nuget/v3/index.json" &&
             f.Type == FeedType.AzDoNugetFeed &&
-            f.Token == AzureDevOpsFeedsKey);
+            f.Token == expectedKey);
     }
 }
