@@ -52,13 +52,14 @@ parameters:
   type: string
   default: https://helix.dot.net/
 
-# Helix API access token forwarded via HELIX_ACCESSTOKEN. Not forwarded when
-# useEntraAuthentication is true.
+# [DEPRECATED] Legacy Helix API access tokens are being retired. This value is ignored and is no
+# longer forwarded to the job monitor; use useEntraAuthentication for authenticated access.
+# Retained only so existing callers keep compiling. Remove it from callers.
 - name: helixAccessToken
   type: string
   default: ''
 
-# Use a refreshable Entra credential instead of a PAT or anonymous access.
+# Use a refreshable Entra credential instead of anonymous access.
 - name: useEntraAuthentication
   type: boolean
   default: false
@@ -174,6 +175,10 @@ jobs:
     - pwsh: throw "azureSubscription must be set when useEntraAuthentication is true."
       displayName: Validate Helix Entra authentication
 
+  - ${{ if ne(parameters.helixAccessToken, '') }}:
+    - bash: echo "##vso[task.logissue type=warning]The helixAccessToken parameter of helix-job-monitor.yml is deprecated and ignored. Legacy Helix access tokens are being retired; remove the parameter and set useEntraAuthentication with an authorized azureSubscription for authenticated access."
+      displayName: Warn about deprecated helixAccessToken
+
   - ${{ if ne(parameters.toolNupkgArtifactName, '') }}:
     - task: DownloadPipelineArtifact@2
       displayName: Download Helix Job Monitor artifact
@@ -264,4 +269,3 @@ jobs:
       displayName: Monitor Helix Jobs
       env:
         SYSTEM_ACCESSTOKEN: $(System.AccessToken)
-        HELIX_ACCESSTOKEN: ${{ parameters.helixAccessToken }}

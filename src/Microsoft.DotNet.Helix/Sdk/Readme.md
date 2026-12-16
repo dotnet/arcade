@@ -85,7 +85,7 @@ jobs:
 Useful parameters:
 
 - `helixBaseUri`: base URI for the Helix service. Defaults to `https://helix.dot.net/`.
-- `helixAccessToken`: optional token for authenticated Helix access on internal builds; ignored with a warning when `useEntraAuthentication` is enabled.
+- `helixAccessToken`: **deprecated and ignored.** Legacy Helix access tokens are being retired, and the template no longer forwards this value. If a value is supplied, the job logs a warning. Remove it from callers and use `useEntraAuthentication` instead.
 - `useEntraAuthentication`: use a refreshable Entra credential for authenticated Helix access.
 - `azureSubscription`: workload identity federation service connection name authorized for Helix; required when `useEntraAuthentication` is enabled.
 - `pollingIntervalSeconds`: how often the job monitor checks for new completed jobs.
