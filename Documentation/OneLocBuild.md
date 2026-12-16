@@ -171,6 +171,21 @@ requires the use of any of the more complex LocProject.json features as describe
 you will need to check in and maintain the LocProject.json file manually. To still use this template for running the task,
 set the `SkipLocProjectJsonGeneration` parameter to `true`.
 
+Repositories can also generate a custom LocProject.json during the build. Use `preSteps` to run the generator and
+`LocProjectPath` to point to its output:
+
+```yaml
+- template: /eng/common/templates-official/job/onelocbuild.yml
+  parameters:
+    SkipLocProjectJsonGeneration: true
+    LocProjectPath: Localize/LocProject.json
+    preSteps:
+    - powershell: ./generate-locproject.ps1 Localize/LocProject.json
+      displayName: Generate custom LocProject.json
+```
+
+Steps in `preSteps` don't inherit the template's `condition` parameter, so set their conditions explicitly if needed.
+
 ## OneLocBuild Template Parameters
 
 The most basic structure for calling the OneLocBuild template is:
@@ -199,22 +214,25 @@ The parameters that can be passed to the template are as follows:
 | `MirrorBranch` | `'main'` | The branch on GitHub to make a PR to (only used when using a mirrored repository). |
 | `UseCheckedInLocProjectJson` | `false` | When set to `true`, instructs the LocProject.json generation script to use build-time validation rather than build-time generation, as described above. |
 | `SkipLocProjectJsonGeneration` | `false` | When set to `true`, skips the LocProject.json generation in favor of using a checked-in LocProject.json.
+| `LocProjectPath` | `eng/Localize/LocProject.json` | The path to the LocProject.json file, relative to `$(System.DefaultWorkingDirectory)`. A custom path requires `SkipLocProjectJsonGeneration` to be `true`. |
+| `preSteps` | `[]` | Steps that run before LocProject.json is generated and the OneLocBuild task runs, for example to generate a custom LocProject.json. |
 | `LanguageSet` | `VS_Main_Languages` | This defines the `LanguageSet` of the LocProject.json as described in the [OneLocBuild task documentation](https://dev.azure.com/ceapex/CEINTL/_wiki/wikis/CEINTL.wiki/107/Localization-with-OneLocBuild-Task?anchor=languageset%2C-languages-(required)). |
 | `LclSource` | `LclFilesInRepo` | This passes the `LclSource` input to the OneLocBuild task as described in [its documentation](https://dev.azure.com/ceapex/CEINTL/_wiki/wikis/CEINTL.wiki/107/Localization-with-OneLocBuild-Task?anchor=languageset%2C-languages-(required)). For most repos, this should be set to `LclFilesfromPackage`. |
 | `LclPackageId` | `''` | When `LclSource` is set to `LclFilesfromPackage`, this passes in the package ID as described in the [OneLocBuild task documentation](https://dev.azure.com/ceapex/CEINTL/_wiki/wikis/CEINTL.wiki/107/Localization-with-OneLocBuild-Task?anchor=scenario-2%3A-lcl-files-from-a-package). |
 | `CeapexServiceConnection` | `'dnceng-onelocbuild-ceapex'` | The project-scoped WIF service connection used to acquire a short-lived token for the Ceapex feeds. OneLocBuild supports only `dnceng/internal` and `DevDiv/DevDiv`; pipelines must be authorized to use the connection. |
-| `GitHubAppServiceConnection` | `'dnceng-oneloc-githubapp'` | Project-scoped WIF service connection used to read the App credentials from Key Vault. DevDiv automatically uses `devdiv-oneloc-githubapp` when this default is unchanged. |
-| `GitHubAppKeyVaultName` | `'EngKeyVault'` | Key Vault containing the Secret Manager-managed GitHub App credentials. |
-| `GitHubAppIdSecretName` | `'oneloc-localization-app-app-id'` | Secret Manager projection containing the GitHub App ID. |
-| `GitHubAppPrivateKeySecretName` | `'oneloc-localization-app-app-private-key'` | Secret Manager projection containing the PEM private key. |
+| `GitHubAppServiceConnection` | `'dnceng-oneloc-githubapp'` | Project-scoped WIF service connection authorized to sign with the App's Key Vault key. DevDiv automatically uses `devdiv-oneloc-githubapp` when this default is unchanged. |
+| `GitHubAppKeyVaultName` | `'EngKeyVault'` | Key Vault holding the App's RSA signing key. |
+| `GitHubAppIdSecretName` | `'oneloc-localization-app-app-id'` | App-ID secret projection whose value is used as the JWT issuer. |
+| `GitHubAppKeyName` | `'oneloc-localization-app-key'` | RSA key used for server-side signing. The private key is not retrieved by the pipeline. |
 | `condition` | `''` | Allows for conditionalizing the template's steps on build-time variables. |
 | `JobNameSuffix` | `''` | Allows for custom job name suffix. This is helpful for disambiguation in case of need for more then one OneLocBuild job run - e.g. as a way to set multiple package IDs. |
 
 GitHub OneLoc pipelines must be authorized to use their project's GitHub App WIF service
-connection. The service connection has read access only to the two required Key Vault secrets.
+connection. Its identity needs read access to the App-ID projection and the `Sign` action on the RSA
+key, not read access to private-key secrets.
 
-The previous Key Vault RSA signing parameters have been removed. See
-[Authenticating OneLocBuild's GitHub check-in with the GitHub App](OneLocBuildGitHubApp.md#migrating-from-key-vault-rsa-signing)
-for the required parameter migration.
+The Key Vault RSA signing interface is restored. See
+[Authenticating OneLocBuild's GitHub check-in with the GitHub App](OneLocBuildGitHubApp.md#migrating-from-private-key-secrets)
+for migrating callers that previously read PEM secrets.
 
 It is recommended that you set `LclSource` and `LclPackageId` as shown in the example above.
