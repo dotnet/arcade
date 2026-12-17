@@ -79,7 +79,7 @@
     <PackageVersion Include="Microsoft.Diagnostics.NETCore.Client" Version="0.2.761301" />
     <PackageVersion Include="Microsoft.Diagnostics.Runtime" Version="4.2.756901" />
     <PackageVersion Include="Microsoft.Identity.Client" Version="4.93.0" />
-    <PackageVersion Include="Microsoft.OpenApi" Version="3.11.0" />
+    <PackageVersion Include="Microsoft.OpenApi" Version="3.11.1" />
     <PackageVersion Include="Microsoft.OpenApi.YamlReader" Version="3.11.0" />
     <PackageVersion Include="Microsoft.Signed.Wix" Version="$(MicrosoftSignedWixVersion)" />
     <PackageVersion Include="Microsoft.VisualStudio.OLE.Interop" Version="17.14.40260" />
