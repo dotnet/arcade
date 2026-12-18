@@ -1,0 +1,90 @@
+# Copies the feeds listed in eng/dnceng-feeds/additional-feeds.txt from dnceng/public to
+# dnceng-feeds/public and verifies parity. Feeds that already exist are re-verified, so the run is
+# idempotent. See eng/dnceng-feeds/README.md.
+trigger:
+  batch: true
+  branches:
+    include:
+    - main
+  paths:
+    include:
+    - eng/dnceng-feeds/additional-feeds.txt
+
+pr: none
+
+parameters:
+# Service connection for the pipeline identity that administers feeds in dnceng-feeds/public.
+# Its grant is made through the 1ES Permission Service configuration, not by hand.
+- name: serviceConnection
+  displayName: Azure service connection for dnceng-feeds
+  type: string
+  default: dnceng-feeds-feed-admin
+- name: feeds
+  displayName: Feeds to copy (space separated; empty = all feeds in additional-feeds.txt)
+  type: string
+  default: ' '
+
+variables:
+- template: /eng/common/templates-official/variables/pool-providers.yml@self
+
+resources:
+  repositories:
+  - repository: 1ESPipelineTemplates
+    type: git
+    name: 1ESPipelineTemplates/1ESPipelineTemplates
+    ref: refs/tags/release
+
+extends:
+  template: v1/1ES.Official.PipelineTemplate.yml@1ESPipelineTemplates
+  parameters:
+    pool:
+      name: $(DncEngInternalBuildPool)
+      image: windows.vs2026.amd64
+      os: windows
+
+    stages:
+    - stage: MirrorFeeds
+      displayName: Mirror additional feeds to dnceng-feeds
+      jobs:
+      - job: Copy
+        displayName: Copy and verify feeds
+        timeoutInMinutes: 720
+        templateContext:
+          outputs:
+          - output: pipelineArtifact
+            displayName: Publish parity reports
+            condition: always()
+            targetPath: $(Build.SourcesDirectory)/artifacts/log/dnceng-feeds
+            artifactName: dnceng-feeds-parity
+        steps:
+        - checkout: self
+          fetchDepth: 1
+
+        - pwsh: eng/dnceng-feeds/Copy-DncengFeeds.ps1 -ValidateOnly
+          displayName: Validate feed list
+
+        - task: AzureCLI@2
+          displayName: Copy feeds
+          inputs:
+            azureSubscription: ${{ parameters.serviceConnection }}
+            scriptType: pscore
+            scriptLocation: inlineScript
+            inlineScript: |
+              $feeds = @("${{ parameters.feeds }}".Split(' ', [StringSplitOptions]::RemoveEmptyEntries))
+              if ($feeds.Count -gt 0) {
+                & eng/dnceng-feeds/Copy-DncengFeeds.ps1 -Feed $feeds
+              } else {
+                & eng/dnceng-feeds/Copy-DncengFeeds.ps1
+              }
+              exit $LASTEXITCODE
+
+        - task: AzureCLI@2
+          displayName: Audit dnceng-feeds upstream sources
+          condition: always()
+          inputs:
+            azureSubscription: ${{ parameters.serviceConnection }}
+            scriptType: pscore
+            scriptLocation: inlineScript
+            inlineScript: |
+              & eng/dnceng-feeds/Copy-DncengFeeds.ps1 -AuditUpstreams
+              exit $LASTEXITCODE
