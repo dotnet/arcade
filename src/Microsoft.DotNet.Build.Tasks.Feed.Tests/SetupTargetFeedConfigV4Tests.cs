@@ -441,4 +441,70 @@ public class SetupTargetFeedConfigV4Tests
         azdoFeeds.Should().NotBeEmpty();
         azdoFeeds.Should().OnlyContain(f => f.Token == null);
     }
+
+    [Theory]
+    [InlineData(false, AzureDevOpsFeedsKey)]
+    [InlineData(true, "LegacyFeedKey")]
+    public void LegacyAzureDevOpsFeedUrlsAreNormalizedAndPublishedAsAzDoNuGetFeeds(bool useLegacyFeedKey, string expectedKey)
+    {
+        var legacyKey = new TaskItem("https://dnceng.pkgs.visualstudio.com");
+        legacyKey.SetMetadata("Key", "LegacyFeedKey");
+        ITaskItem[] feedKeys = useLegacyFeedKey ? [.. FeedKeys, legacyKey] : FeedKeys;
+
+        var shippingOverride = new TaskItem("shipping-packages");
+        shippingOverride.SetMetadata("Replacement", "https://dnceng.pkgs.visualstudio.com/public/_packaging/dotnet-eng/nuget/v3/index.json");
+
+        var config = new SetupTargetFeedConfigV4(
+            PublishingConstants.ChannelInfos.First(c => c.Id == 2),
+            new BuildModel(new BuildIdentity()),
+            isInternalBuild: false,
+            repositoryName: "test-repo",
+            commitSha: "c0c0c0c0",
+            feedKeys,
+            [shippingOverride],
+            [$"{LatestLinkShortUrlPrefix}/{BuildQuality}"],
+            new MockBuildEngine(),
+            symbolVisibility);
+
+        var shippingFeeds = config.Setup()
+            .Where(f => f.ContentType == TargetFeedContentType.Package && f.AssetSelection == AssetSelection.ShippingOnly)
+            .ToList();
+
+        shippingFeeds.Should().NotBeEmpty();
+        shippingFeeds.Should().OnlyContain(f =>
+            f.TargetURL == "https://pkgs.dev.azure.com/dnceng/public/_packaging/dotnet-eng/nuget/v3/index.json" &&
+            f.Type == FeedType.AzDoNugetFeed &&
+            f.Token == expectedKey);
+    }
+
+    [Theory]
+    [InlineData("https://dnceng-feeds.pkgs.visualstudio.com/public/_packaging/dotnet-eng/nuget/v3/index.json")]
+    [InlineData("https://pkgs.dev.azure.com/dnceng-feeds/public/_packaging/dotnet-eng/nuget/v3/index.json")]
+    public void DncengFeedKeyIsNotUsedForDncengFeedsOrganization(string overrideUrl)
+    {
+        var shippingOverride = new TaskItem("shipping-packages");
+        shippingOverride.SetMetadata("Replacement", overrideUrl);
+
+        var config = new SetupTargetFeedConfigV4(
+            PublishingConstants.ChannelInfos.First(c => c.Id == 2),
+            new BuildModel(new BuildIdentity()),
+            isInternalBuild: false,
+            repositoryName: "test-repo",
+            commitSha: "c0c0c0c0",
+            FeedKeys,
+            [shippingOverride],
+            [$"{LatestLinkShortUrlPrefix}/{BuildQuality}"],
+            new MockBuildEngine(),
+            symbolVisibility);
+
+        var shippingFeeds = config.Setup()
+            .Where(f => f.ContentType == TargetFeedContentType.Package && f.AssetSelection == AssetSelection.ShippingOnly)
+            .ToList();
+
+        shippingFeeds.Should().NotBeEmpty();
+        shippingFeeds.Should().OnlyContain(f =>
+            f.TargetURL == "https://pkgs.dev.azure.com/dnceng-feeds/public/_packaging/dotnet-eng/nuget/v3/index.json" &&
+            f.Type == FeedType.AzDoNugetFeed &&
+            f.Token == null);
+    }
 }
