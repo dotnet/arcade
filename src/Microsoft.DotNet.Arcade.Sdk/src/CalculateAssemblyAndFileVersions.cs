@@ -18,6 +18,13 @@ public class CalculateAssemblyAndFileVersions : Task
     private const int MaxMinor = 654;
     private const int MaxBuild = 9999;
 
+    // FILE_REVISION = mm * 5000 + dd * 100 + r. Keeping dd * 100 + r below 5000 (3100 + 1899 = 4999)
+    // ensures the revision never overlaps the next month's range and stays within a 16-bit field (max 64999).
+    private const int MaxBuildOfTheDay = 1899;
+
+    // Each day reserves 100 values, so r >= 100 overlaps the encoding of the following days.
+    private const int UniqueBuildOfTheDayLimit = 100;
+
     [Required]
     public string VersionPrefix { get; set; }
 
@@ -94,10 +101,17 @@ public class CalculateAssemblyAndFileVersions : Task
                 yy = mm = dd = r = -1;
             }
 
-            if (yy < 0 || yy > 99 || mm < 1 || mm > 12 || dd < 1 || dd > 31 || r < 0 || r > 199)
+            if (yy < 0 || yy > 99 || mm < 1 || mm > 12 || dd < 1 || dd > 31 || r < 0 || r > MaxBuildOfTheDay)
             {
                 Log.LogError($"Invalid format of {nameof(BuildNumber)}: {BuildNumber}");
                 return;
+            }
+
+            if (r >= UniqueBuildOfTheDayLimit)
+            {
+                Log.LogMessage(MessageImportance.High,
+                    $"The revision of {nameof(BuildNumber)} '{BuildNumber}' is {UniqueBuildOfTheDayLimit} or higher. " +
+                    "The file version and patch number may be the same as or higher than those of builds on the following days.");
             }
 
             int fileMajor = prefix.Major;
