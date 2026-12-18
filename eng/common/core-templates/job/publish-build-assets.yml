@@ -194,7 +194,7 @@ jobs:
       # Darc is targeting 10.0, so make sure it's installed
       - task: UseDotNet@2
         inputs:
-          version: 10.0.x
+          version: $(DarcRuntimeVersion)
 
       - task: AzureCLI@2
         displayName: Publish Using Darc
@@ -211,6 +211,7 @@ jobs:
             -ArtifactsPublishingAdditionalParameters '${{ parameters.artifactsPublishingAdditionalParameters }}'
             -SymbolPublishingAdditionalParameters '${{ parameters.symbolPublishingAdditionalParameters }}'
             -SkipAssetsPublishing '${{ parameters.isAssetlessBuild }}'
+            -DarcTargetFramework '$(DarcTargetFramework)'
             -runtimeSourceFeed https://ci.dot.net/internal
             -runtimeSourceFeedKey '$(dotnetbuilds-internal-container-read-token-base64)'
 
