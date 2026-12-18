@@ -27,7 +27,7 @@ public class AzureDevOpsServiceTests
     private const string HelixJobTag = "helixjobf79561f86c134e869c6f0527cd707a54";
 
     [Fact]
-    public async Task ResultUploadsIncludeVersionedUserAgent()
+    public async Task ResultUploadsIncludeVersionedUserAgentAndOAuthToken()
     {
         var handler = new RecordingHttpMessageHandler(_ =>
             new HttpResponseMessage(HttpStatusCode.OK)
@@ -46,6 +46,9 @@ public class AzureDevOpsServiceTests
             .InformationalVersion;
         handler.Requests.Should().ContainSingle().Which.Headers.UserAgent.ToString()
             .Should().Be($"dotnet-helix-job-monitor/{productVersion}");
+        handler.Requests[0].Headers.Authorization.Scheme.Should().Be("Bearer");
+        handler.Requests[0].Headers.Authorization.Parameter.Should().Be("token");
+        handler.Requests[0].Headers.GetValues("X-TFS-FedAuthRedirect").Should().Equal("Suppress");
     }
 
     [Fact]
@@ -241,7 +244,76 @@ public class AzureDevOpsServiceTests
             new[] { new { outcome = "Passed" } },
             CancellationToken.None);
 
-        await action.Should().ThrowAsync<TerminalError>();
+        await action.Should().ThrowAsync<TerminalError>()
+            .WithMessage("*POST*400 Bad Request*cannot be added or updated for a test run which is in Completed state*");
+        handler.Requests.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "")]
+    [InlineData(HttpStatusCode.Forbidden, "")]
+    [InlineData(HttpStatusCode.Forbidden, "Access denied to test results.")]
+    public async Task GetProcessedHelixJobNamesAsync_AuthenticationFailureIncludesDiagnostics(
+        HttpStatusCode statusCode,
+        string responseBody)
+    {
+        var handler = new RecordingHttpMessageHandler(_ =>
+        {
+            var response = new HttpResponseMessage(statusCode)
+            {
+                Content = new StringContent(responseBody)
+            };
+            response.Headers.Add("X-VSS-UserData", "build-service-id:Public Build Service");
+            response.Headers.Add("X-VSS-E2EID", "correlation-id");
+            response.Headers.Add("X-TFS-Session", "session-id");
+            response.Headers.Add("ActivityId", "activity-id");
+            response.Headers.Add("Set-Cookie", "private-cookie");
+            response.Headers.Add("X-Unrecognized", "private-header");
+            return response;
+        });
+        JobMonitorOptions options = CreateOptions();
+        options.SystemAccessToken = "private-access-token";
+        using var service = new AzureDevOpsService(options, NullLogger.Instance, new HttpClient(handler));
+
+        Func<Task> action = () => service.GetProcessedHelixJobNamesAsync(CancellationToken.None);
+
+        var exception = (await action.Should().ThrowAsync<TerminalError>()).Which;
+        exception.Message.Should().Contain("GET")
+            .And.Contain("https://vstmr.dev.azure.com/dnceng-public/public/_apis/testresults/tags?buildId=1403994&api-version=7.1-preview.1")
+            .And.Contain($"{(int)statusCode} ")
+            .And.Contain("X-VSS-UserData: build-service-id:Public Build Service")
+            .And.Contain("X-VSS-E2EID: correlation-id")
+            .And.Contain("X-TFS-Session: session-id")
+            .And.Contain("ActivityId: activity-id")
+            .And.Contain("System.AccessToken")
+            .And.EndWith($"Response body: {responseBody}");
+        exception.Message.Should().NotContain("private-access-token")
+            .And.NotContain("private-cookie")
+            .And.NotContain("private-header")
+            .And.NotContain(handler.Requests.Single().Headers.Authorization.Parameter);
+        handler.Requests.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task CreateTestRunAsync_HtmlSignInResponseIncludesDiagnosticsWithoutPageContents()
+    {
+        var handler = new RecordingHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.NonAuthoritativeInformation)
+            {
+                Content = new StringContent("<html>private-sign-in-page</html>", System.Text.Encoding.UTF8, "text/html"),
+                RequestMessage = new HttpRequestMessage(HttpMethod.Get, "https://example.com/signin?private-query")
+            });
+        using var service = new AzureDevOpsService(CreateOptions(), NullLogger.Instance, new HttpClient(handler));
+
+        Func<Task> action = () => service.CreateTestRunAsync("Test Run", CancellationToken.None);
+
+        var exception = (await action.Should().ThrowAsync<TerminalError>()).Which;
+        exception.Message.Should().Contain("POST")
+            .And.Contain("203 Non-Authoritative Information")
+            .And.Contain("Content-Type: text/html")
+            .And.Contain("Response URI: https://example.com/signin.")
+            .And.NotContain("private-sign-in-page")
+            .And.NotContain("private-query");
         handler.Requests.Should().ContainSingle();
     }
 
