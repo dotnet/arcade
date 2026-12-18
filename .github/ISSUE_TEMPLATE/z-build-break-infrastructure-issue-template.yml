@@ -1,4 +1,4 @@
-name: Report an infrastructure known issue
+name: Report an infrastructure known issue (Manual)
 description: Report an infrastructure known issue causing build failures across multiple repositories
 labels: ["First Responder", "Known Build Error"]
 body:
