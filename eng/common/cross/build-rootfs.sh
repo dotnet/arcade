@@ -529,7 +529,7 @@ ensureDownloadTool()
 }
 
 if [[ "$__CodeName" == "alpine" ]]; then
-    __ApkToolsVersion=3.0.12-r0
+    __ApkToolsVersion=3.0.13-r0
     __ApkToolsDir="$(mktemp -d)"
     __ApkKeysDir="$(mktemp -d)"
     arch="$(uname -m)"
@@ -546,9 +546,9 @@ if [[ "$__CodeName" == "alpine" ]]; then
     fi
 
     if [[ "$arch" == "x86_64" ]]; then
-        __ApkToolsSHA512SUM="ef8bfdd558abe0634518f7a9c353afc1cdfb3fd08f2fdbc9e7eec1b30ab0ef7e356981906ed358c05134bce8cd311cfd8a450261bc68969af5dbc7018b8b894c"
+        __ApkToolsSHA512SUM="b71e8934d3e7a985f1724ebc4ca6b4194f7d08c997008be9a7e911a47bd0af7f60f21c0160b768c9b1bbe4c9a7fe4def48d0e26efeba5e7bd5273f171b3707f3"
     elif [[ "$arch" == "aarch64" ]]; then
-        __ApkToolsSHA512SUM="bc5594224daa045cd9f0a278f14049d6e072b1b0a849928f21ba064c2ac5ba7a40cd61b8166a8e37061e84a065ffeef0830ccaab4e20b79905cc644245e8f1ab"
+        __ApkToolsSHA512SUM="01636d58270c37c0fd996f07a67b115675c3e4867416c3394fc534894ff31042b7ba73f9800e9cb6cbe8d56c4d5b242625a9415926b1b3e7198039674e12297b"
     else
         >&2 echo "ERROR: Unsupported apk-tools-static host architecture '$arch'."
         exit 1
