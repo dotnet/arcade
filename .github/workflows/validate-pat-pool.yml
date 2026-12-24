@@ -190,7 +190,7 @@ jobs:
 
             if [ $invalid -eq 0 ] && [ $unknown -eq 0 ] && [ $valid -eq 0 ]; then
               echo "> [!WARNING]"
-              echo "> **Empty PAT pool** — agentic workflows will fall back to the default \`COPILOT_GITHUB_TOKEN\`."
+              echo "> **Empty PAT pool** — agentic workflows cannot run. Configure at least one \`COPILOT_PAT_0\`..\`COPILOT_PAT_9\` secret in the \`copilot-pat-pool\` environment."
               echo ""
             fi
 
