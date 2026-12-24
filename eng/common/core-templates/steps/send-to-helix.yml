@@ -48,8 +48,13 @@ steps:
         scriptType: pscore
         scriptLocation: inlineScript
         inlineScript: |
-          # AzureCLI@2 replaces SYSTEM_ACCESSTOKEN with the service connection token.
-          $env:SYSTEM_ACCESSTOKEN = $env:HELIX_AZDO_ACCESSTOKEN
+          # AzureCLI@2 replaces SYSTEM_ACCESSTOKEN with the service connection token. Restore the job token
+          # only for the in-build reporter; the Helix Job Monitor handles reporting for monitored submissions.
+          if ($env:HELIX_AZDO_ACCESSTOKEN) {
+            $env:SYSTEM_ACCESSTOKEN = $env:HELIX_AZDO_ACCESSTOKEN
+          } else {
+            Remove-Item Env:SYSTEM_ACCESSTOKEN -ErrorAction Ignore
+          }
 
           $(Build.SourcesDirectory)\eng\common\msbuild.ps1 `
             $(Build.SourcesDirectory)/${{ parameters.HelixProjectPath }} `
@@ -84,7 +89,8 @@ steps:
         WaitForWorkItemCompletion: ${{ parameters.WaitForWorkItemCompletion }}
         HelixBaseUri: ${{ parameters.HelixBaseUri }}
         Creator: ${{ parameters.Creator }}
-        HELIX_AZDO_ACCESSTOKEN: $(System.AccessToken)
+        ${{ if ne(parameters.UseHelixMonitor, true) }}:
+          HELIX_AZDO_ACCESSTOKEN: $(System.AccessToken)
       condition: and(${{ parameters.condition }}, eq(variables['Agent.Os'], 'Windows_NT'))
       continueOnError: ${{ parameters.continueOnError }}
     - task: AzureCLI@2
@@ -95,8 +101,13 @@ steps:
         scriptType: bash
         scriptLocation: inlineScript
         inlineScript: |
-          # AzureCLI@2 replaces SYSTEM_ACCESSTOKEN with the service connection token.
-          export SYSTEM_ACCESSTOKEN="$HELIX_AZDO_ACCESSTOKEN"
+          # AzureCLI@2 replaces SYSTEM_ACCESSTOKEN with the service connection token. Restore the job token
+          # only for the in-build reporter; the Helix Job Monitor handles reporting for monitored submissions.
+          if [ -n "${HELIX_AZDO_ACCESSTOKEN:-}" ]; then
+            export SYSTEM_ACCESSTOKEN="$HELIX_AZDO_ACCESSTOKEN"
+          else
+            unset SYSTEM_ACCESSTOKEN
+          fi
 
           $(Build.SourcesDirectory)/eng/common/msbuild.sh \
             $(Build.SourcesDirectory)/${{ parameters.HelixProjectPath }} \
@@ -131,7 +142,8 @@ steps:
         WaitForWorkItemCompletion: ${{ parameters.WaitForWorkItemCompletion }}
         HelixBaseUri: ${{ parameters.HelixBaseUri }}
         Creator: ${{ parameters.Creator }}
-        HELIX_AZDO_ACCESSTOKEN: $(System.AccessToken)
+        ${{ if ne(parameters.UseHelixMonitor, true) }}:
+          HELIX_AZDO_ACCESSTOKEN: $(System.AccessToken)
       condition: and(${{ parameters.condition }}, ne(variables['Agent.Os'], 'Windows_NT'))
       continueOnError: ${{ parameters.continueOnError }}
 
