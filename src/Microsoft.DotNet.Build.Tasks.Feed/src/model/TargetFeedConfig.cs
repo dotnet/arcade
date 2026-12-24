@@ -80,6 +80,13 @@ public class TargetFeedConfig
 
     public bool Flatten { get; }
 
+    /// <summary>
+    /// If true, this feed is a mirror of another target feed (for example the same-named feed in the
+    /// dnceng-feeds organization). Assets are published to it, and its locations are recorded in BAR alongside
+    /// the original feed's locations, but only for assets that were successfully pushed to the mirror.
+    /// </summary>
+    public bool IsMirror { get; }
+
     public TargetFeedConfig(TargetFeedContentType contentType, 
         string targetURL, 
         FeedType type, 
@@ -92,7 +99,8 @@ public class TargetFeedConfig
         bool @internal = false, 
         bool allowOverwrite = false, 
         SymbolPublishVisibility symbolPublishVisibility = SymbolPublishVisibility.None, 
-        bool flatten = true)
+        bool flatten = true,
+        bool isMirror = false)
     {
         ContentType = contentType;
         TargetURL = targetURL;
@@ -107,6 +115,7 @@ public class TargetFeedConfig
         AkaMSDoNotCreateLinkPatterns = akaMSDoNotCreateLinkPatterns ?? ImmutableList<Regex>.Empty;
         SymbolPublishVisibility = symbolPublishVisibility;
         Flatten = flatten;
+        IsMirror = isMirror;
     }
 
     public override bool Equals(object obj)
@@ -122,6 +131,7 @@ public class TargetFeedConfig
             (Internal == other.Internal) &&
             (AllowOverwrite == other.AllowOverwrite) &&
             (Flatten == other.Flatten) &&
+            (IsMirror == other.IsMirror) &&
             // Basically all of the time the akams patterns will use the default and be ref-equal
             (AkaMSCreateLinkPatterns == other.AkaMSCreateLinkPatterns || 
                 (AkaMSCreateLinkPatterns.Select(p => p.ToString()).SequenceEqual(other.AkaMSCreateLinkPatterns.Select(p => p.ToString())))) &&
@@ -142,7 +152,7 @@ public class TargetFeedConfig
                 string.Join(" ", AkaMSDoNotCreateLinkPatterns.Select(s => s.ToString())),
                 TargetURL,
                 Token,
-                Flatten).GetHashCode();
+                (Flatten, IsMirror)).GetHashCode();
     }
 
     public override string ToString()
@@ -158,7 +168,8 @@ public class TargetFeedConfig
             $"\n AkaMSCreateLinkPatterns: \n\t{string.Join("\n\t", AkaMSCreateLinkPatterns.Select(s => s.ToString()))}" +
             $"\n AkaMSDoNotCreateLinkPatterns: \n\t{string.Join("\n\t", AkaMSDoNotCreateLinkPatterns.Select(s => s.ToString()))}" +
             $"\n TargetURL: '{SafeTargetURL}'" +
-            $"\n Flatten: '{Flatten}'";
+            $"\n Flatten: '{Flatten}'" +
+            $"\n IsMirror: '{IsMirror}'";
     }
 }
 

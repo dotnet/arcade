@@ -124,13 +124,16 @@ public class PublishArtifactsInManifestTests
         private readonly string _blobFile = Path.GetTempFileName();
 
         public string BlobId => Path.GetFileName(_blobFile);
+        public string BlobPath => _blobFile;
         public Mock<IAssetPublisher> Publisher { get; } = new();
+        public Mock<IAssetPublisher> MirrorPublisher { get; } = new();
         public Mock<ProductConstructionService.Client.IProductConstructionServiceApi> BarClient { get; } = new();
+        public List<ProductConstructionService.Client.Models.AssetAndLocation> PersistedLocations { get; } = new();
         public List<(HashSet<string> Assets, TargetFeedConfig FeedConfig)> LinkUpdates { get; } = new();
         public Func<Task> PersistLocations { get; set; } = () => Task.CompletedTask;
         public Func<Task> UpdateLinks { get; set; } = () => Task.CompletedTask;
 
-        public BlobPublishingTask(MockBuildEngine buildEngine, TargetFeedConfig feedConfig)
+        public BlobPublishingTask(MockBuildEngine buildEngine, params TargetFeedConfig[] feedConfigs)
             : base(new Mock<AssetPublisherFactory>((MsBuildUtils.TaskLoggingHelper)null).Object)
         {
             BuildEngine = buildEngine;
@@ -139,15 +142,20 @@ public class PublishArtifactsInManifestTests
             BarClient.Setup(client => client.Assets.BulkAddLocationsAsync(
                 It.IsAny<List<ProductConstructionService.Client.Models.AssetAndLocation>>(),
                 It.IsAny<CancellationToken>()))
+                .Callback<List<ProductConstructionService.Client.Models.AssetAndLocation>, CancellationToken>(
+                    (locations, _) => PersistedLocations.AddRange(locations))
                 .Returns(() => PersistLocations());
             Publisher.Setup(p => p.PublishAssetAsync(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PushOptions>(), It.IsAny<SemaphoreSlim>()))
                 .Returns(Task.CompletedTask);
             Mock.Get(AssetPublisherFactory)
-                .Setup(f => f.CreateAssetPublisher(It.IsAny<TargetFeedConfig>(), this))
+                .Setup(f => f.CreateAssetPublisher(It.Is<TargetFeedConfig>(c => !c.IsMirror), this))
                 .Returns(Publisher.Object);
-            FeedConfigs[feedConfig.ContentType] = new HashSet<TargetFeedConfig> { feedConfig };
-            BlobsByCategory[feedConfig.ContentType] = new HashSet<BlobArtifactModel>
+            Mock.Get(AssetPublisherFactory)
+                .Setup(f => f.CreateAssetPublisher(It.Is<TargetFeedConfig>(c => c.IsMirror), this))
+                .Returns(MirrorPublisher.Object);
+            FeedConfigs[feedConfigs[0].ContentType] = new HashSet<TargetFeedConfig>(feedConfigs);
+            BlobsByCategory[feedConfigs[0].ContentType] = new HashSet<BlobArtifactModel>
             {
                 new BlobArtifactModel { Id = BlobId },
                 new BlobArtifactModel { Id = "excluded-nonshipping.zip", NonShipping = true }
@@ -408,6 +416,38 @@ public class PublishArtifactsInManifestTests
             AssetManifestPaths = publishingTasks.Select((_, index) =>
                 new MsBuildUtils.TaskItem($"manifest{index}.xml")).ToArray()
         };
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MirrorFeedLocationIsRecordedInBarOnlyWhenMirrorPushSucceeds(bool mirrorPushSucceeds)
+    {
+        const string dncengFeed = "https://pkgs.dev.azure.com/dnceng/public/_packaging/darc-pub-dotnet-arcade-c0c0c0c0/nuget/v3/index.json";
+        const string mirrorFeed = "https://pkgs.dev.azure.com/dnceng-feeds/public/_packaging/darc-pub-dotnet-arcade-c0c0c0c0/nuget/v3/index.json";
+        var buildEngine = new MockBuildEngine();
+        var feedConfig = new TargetFeedConfig(TargetFeedContentType.Package, dncengFeed, FeedType.AzDoNugetFeed, token: null,
+            assetSelection: AssetSelection.ShippingOnly);
+        var mirrorConfig = new TargetFeedConfig(TargetFeedContentType.Package, mirrorFeed, FeedType.AzDoNugetFeed, token: null,
+            assetSelection: AssetSelection.ShippingOnly, isMirror: true);
+        using var publishing = new BlobPublishingTask(buildEngine, feedConfig, mirrorConfig)
+        {
+            MaxRetryCount = 1,
+            RetryHandler = new ExponentialRetry { MaxAttempts = 1, DelayBase = 1 },
+        };
+        publishing.MirrorPublisher.Setup(p => p.PublishAssetAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PushOptions>(), It.IsAny<SemaphoreSlim>()))
+            .Returns((string file, string _, PushOptions _, SemaphoreSlim _) => publishing.PushNugetPackageAsync(
+                mirrorConfig, null, file, "package", "1.0.0", "dnceng-feeds", "public/", "darc-pub-dotnet-arcade-c0c0c0c0",
+                AttemptPushPackageCallback: (_, _, _, _) => Task.FromResult(
+                    mirrorPushSucceeds ? NuGetFeedUploadPackageResult.Success : NuGetFeedUploadPackageResult.Failed)));
+
+        await publishing.ExecuteAsync();
+
+        var expectedLocations = mirrorPushSucceeds ? new[] { dncengFeed, mirrorFeed } : new[] { dncengFeed };
+        publishing.PersistedLocations.Select(l => l.Location).Should().BeEquivalentTo(expectedLocations);
+        publishing.PersistedLocations.Should().OnlyContain(l => l.AssetId == 1 && l.LocationType == ProductConstructionService.Client.Models.LocationType.Container);
+        publishing.Log.HasLoggedErrors.Should().Be(!mirrorPushSucceeds);
+    }
 
     [Fact]
     public async Task LatestLinksWaitForPublishingAndBarPersistenceAndPromotionWaitsForLinks()

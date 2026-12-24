@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using Microsoft.DotNet.Build.Tasks.Feed.Model;
 
 namespace Microsoft.DotNet.Build.Tasks.Feed;
 
@@ -54,6 +55,24 @@ public class AzureDevOpsArtifactFeed
                         throw new NotImplementedException($"Project '{project}' within organization '{organization}' contains no feed permissions information.");
                 }
                 break;
+            case PublishingConstants.DncengFeedsOrganization:
+                switch (project)
+                {
+                    case "public":
+                        Permissions = new List<AzureDevOpsFeedPermission>
+                        {
+                            // maestro-build-promotion-mi. Readers come from the feed's default project permissions,
+                            // because group identities (e.g. Project Collection Valid Users) are organization specific.
+                            new AzureDevOpsFeedPermission("Microsoft.VisualStudio.Services.Claims.AadServicePrincipal;72f988bf-86f1-41af-91ab-2d7cd011db47\\2e3264a8-9ab9-408e-a29f-4de38d20b852", "contributor"),
+                        };
+                        break;
+                    default:
+                        throw new NotImplementedException($"Project '{project}' within organization '{organization}' contains no feed permissions information.");
+                }
+                // Feeds in the dnceng-feeds organization never have upstream sources.
+                UpstreamEnabled = false;
+                UpstreamSources = new List<object>();
+                break;
             default:
                 //  Use the default permissions
                 Permissions = null;
@@ -65,4 +84,14 @@ public class AzureDevOpsArtifactFeed
     public string Name { get; set; }
 
     public List<AzureDevOpsFeedPermission> Permissions { get; private set; }
+
+    /// <summary>
+    /// Whether upstream sources are enabled. Null leaves the Azure DevOps default.
+    /// </summary>
+    public bool? UpstreamEnabled { get; private set; }
+
+    /// <summary>
+    /// Upstream sources of the feed. Null leaves the Azure DevOps default; an empty list creates no upstreams.
+    /// </summary>
+    public List<object> UpstreamSources { get; private set; }
 }

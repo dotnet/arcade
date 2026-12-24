@@ -199,6 +199,11 @@ public abstract class PublishArtifactsInManifestBase : Microsoft.Build.Utilities
     private readonly ConcurrentDictionary<(int AssetId, string AssetLocation, LocationType LocationType), ValueTuple> NewAssetLocations =
         new ConcurrentDictionary<(int AssetId, string AssetLocation, LocationType LocationType), ValueTuple>();
 
+    // Local files that were successfully pushed (or already existed with identical content) on an
+    // Azure DevOps NuGet feed. Used to record mirror feed locations only after the mirror push succeeded.
+    private readonly ConcurrentDictionary<(string FeedUrl, string LocalPath), ValueTuple> _successfulNuGetFeedPushes =
+        new ConcurrentDictionary<(string FeedUrl, string LocalPath), ValueTuple>();
+
     private ConcurrentDictionary<string, IArtifactUrlHelper> _artifactUrlHelpers = new ConcurrentDictionary<string, IArtifactUrlHelper>();
 
     // Matches versions such as 1.0.0.1234
@@ -367,6 +372,34 @@ public abstract class PublishArtifactsInManifestBase : Microsoft.Build.Utilities
     /// <param name="assetLocationType">Type of feed location that is being added.</param>
     /// <returns>True if that asset didn't have the informed location recorded already.</returns>
     private bool TryAddAssetLocation(string assetId, string assetVersion, ReadOnlyDictionary<string, Asset> buildAssets, TargetFeedConfig feedConfig, LocationType assetLocationType)
+    {
+        // Mirror feed (e.g. dnceng-feeds) locations are recorded only after the asset was successfully pushed
+        // to the mirror. See TryAddMirrorAssetLocation.
+        if (feedConfig.IsMirror)
+        {
+            return false;
+        }
+
+        return AddAssetLocation(assetId, assetVersion, buildAssets, feedConfig, assetLocationType);
+    }
+
+    /// <summary>
+    ///   Records the association of Asset -> AssetLocation for a mirror feed (e.g. the same-named dnceng-feeds feed),
+    ///   to be persisted later in BAR alongside the location of the original feed. The location is only recorded if
+    ///   <paramref name="localPath"/> was successfully pushed to the mirror feed.
+    /// </summary>
+    /// <returns>True if the mirror location was recorded and wasn't recorded already.</returns>
+    private bool TryAddMirrorAssetLocation(string assetId, string assetVersion, string localPath, ReadOnlyDictionary<string, Asset> buildAssets, TargetFeedConfig feedConfig, LocationType assetLocationType)
+    {
+        if (!feedConfig.IsMirror || !_successfulNuGetFeedPushes.ContainsKey((feedConfig.TargetURL, localPath)))
+        {
+            return false;
+        }
+
+        return AddAssetLocation(assetId, assetVersion, buildAssets, feedConfig, assetLocationType);
+    }
+
+    private bool AddAssetLocation(string assetId, string assetVersion, ReadOnlyDictionary<string, Asset> buildAssets, TargetFeedConfig feedConfig, LocationType assetLocationType)
     {
         Asset assetRecord = string.IsNullOrEmpty(assetVersion) ? 
             LookupAsset(assetId, buildAssets) : 
@@ -1343,6 +1376,14 @@ public abstract class PublishArtifactsInManifestBase : Microsoft.Build.Utilities
                     feedAccount,
                     feedVisibility,
                     feedName);
+
+                TryAddMirrorAssetLocation(
+                    package.Id,
+                    package.Version,
+                    localPackagePath,
+                    buildAssets,
+                    feedConfig,
+                    LocationType.NugetFeed);
             });
     }
 
@@ -1423,6 +1464,14 @@ public abstract class PublishArtifactsInManifestBase : Microsoft.Build.Utilities
                 await PushPackageToNugetFeed(feedPublishingClient, feedConfig, localPackagePath, package.Id, package.Version);
                 gatherPackagePublishingTime.Stop();
                 Log.LogMessage(MessageImportance.Low, $"Publishing package {localPackagePath} took {gatherPackagePublishingTime.ElapsedMilliseconds / 1000.0} (seconds)");
+
+                TryAddMirrorAssetLocation(
+                    package.Id,
+                    package.Version,
+                    localPackagePath,
+                    buildAssets,
+                    feedConfig,
+                    LocationType.NugetFeed);
 
                 DeleteTemporaryDirectory(localPackagePath);
             }
@@ -1717,6 +1766,7 @@ public abstract class PublishArtifactsInManifestBase : Microsoft.Build.Utilities
             }
             else
             {
+                _successfulNuGetFeedPushes.TryAdd((feedConfig.TargetURL, localPackageLocation), ValueTuple.Create());
                 Log.LogMessage($"Succeeded publishing package '{localPackageLocation}' to feed {feedConfig.TargetURL}");
             }
         }
@@ -1876,6 +1926,14 @@ public abstract class PublishArtifactsInManifestBase : Microsoft.Build.Utilities
                     await assetPublisher.PublishAssetAsync(localBlobPath, targetBlobPath, pushOptions, null);
                     gatherBlobPublishingTime.Stop();
                     Log.LogMessage(MessageImportance.Low, $"Publishing {localBlobPath} completed in {gatherBlobPublishingTime.ElapsedMilliseconds / 1000.0} (seconds)");
+
+                    TryAddMirrorAssetLocation(
+                        targetBlobPath,
+                        assetVersion: null,
+                        localBlobPath,
+                        buildAssets,
+                        feedConfig,
+                        assetPublisher.LocationType);
                 }
 
                 if (failed)
@@ -1943,6 +2001,17 @@ public abstract class PublishArtifactsInManifestBase : Microsoft.Build.Utilities
         using var clientThrottle = new SemaphoreSlim(MaxClients, MaxClients);
         await Task.WhenAll(assets.Select(asset =>
             Task.Run(async () => await assetPublisher.PublishAssetAsync(asset.localBlobPath, asset.id, pushOptions, clientThrottle))));
+
+        foreach (var asset in assets)
+        {
+            TryAddMirrorAssetLocation(
+                asset.id,
+                assetVersion: null,
+                asset.localBlobPath,
+                assetNameToBARAssetMapping,
+                feedConfig,
+                LocationType.Container);
+        }
     }
 
     private async Task PushPackageToNugetFeed(
