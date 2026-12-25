@@ -334,14 +334,14 @@ internal sealed class MonitorState
                 // one for the same work item name. Independent original Helix jobs have
                 // different roots, even when they share an AzDO submitter and queue.
                 var key = (chainKey, wi.Name);
-                bool passed = !wi.IsFailed && !_failedTestWorkItems.Contains(key);
+                bool abandonedInThisJob = _abandonedWorkItemJobs.TryGetValue(key, out string abandonedJobName)
+                    && string.Equals(abandonedJobName, helixJob.JobName, StringComparison.OrdinalIgnoreCase);
+                bool passed = !wi.IsFailed && !_failedTestWorkItems.Contains(key) && !abandonedInThisJob;
                 // This marker only bridges the race where incremental test-result upload
                 // finishes before the Helix outcome is reconciled. A later incarnation in
                 // the same logical stream must be able to replace the failure with a pass.
                 _failedTestWorkItems.Remove(key);
                 _workItemOutcomes[key] = passed;
-                bool abandonedInThisJob = _abandonedWorkItemJobs.TryGetValue(key, out string abandonedJobName)
-                    && string.Equals(abandonedJobName, helixJob.JobName, StringComparison.OrdinalIgnoreCase);
                 if (!abandonedInThisJob)
                 {
                     _abandonedWorkItemJobs.Remove(key);
