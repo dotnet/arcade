@@ -777,9 +777,14 @@ elif [[ "$__CodeName" == "illumos" ]]; then
     # clang looks for the GCC toolchain in /usr/gcc/<version> when targeting Solaris
     mkdir -p "$__RootfsDir/usr/gcc"
     mv "$__RootfsDir/gcc13" "$__RootfsDir/usr/gcc/13"
-    rm -rf "$__RootfsDir"/usr/gcc/13/{bin,libexec,man,share,info}
-    # link the GCC libraries statically; the shared ones aren't in the default library path
-    find "$__RootfsDir/usr/gcc/13/lib" \( -name '*.so*' -o -name 'libssp*' \) -delete
+    echo "Cleaning up unnecessary paths"
+    # we only execute the linker from rootfs
+    find "$__RootfsDir/bin" ! -type d ! -name "${__illumosArch}-illumos-ld" -delete
+    rm -rf "$__RootfsDir"/{sbin,man,share} "$__RootfsDir/${__illumosArch}-sun-solaris2.11/bin"
+    # keep the 64-bit static libgcc and libstdc++; the shared ones aren't in the default library path on illumos
+    rm -rf "$__RootfsDir"/usr/gcc/13/{bin,libexec,man,share,info} "$__RootfsDir"/usr/gcc/13/lib/gcc/*/*/{32,plugin,install-tools}
+    find "$__RootfsDir/usr/gcc/13/lib" -maxdepth 1 ! -type d -delete
+    find "$__RootfsDir/usr/gcc/13/lib/amd64" ! -type d ! -name 'libstdc++*.a' ! -name 'libsupc++.a' -delete
     echo "Cleaning up temporary files."
     popd
     rm -rf "$__RootfsDir"/{tmp,+*}
