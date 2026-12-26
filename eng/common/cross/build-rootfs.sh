@@ -745,8 +745,9 @@ elif [[ "$__CodeName" == "illumos" ]]; then
     fi
     mkdir build-binutils && cd build-binutils
     ../binutils-2.47/configure --prefix="$__RootfsDir" --target="${__illumosArch}-sun-solaris2.11" --program-prefix="${__illumosArch}-illumos-" --with-sysroot="$__RootfsDir"
-    make -j "$JOBS"
-    make install
+    # we only need the linker
+    make -j "$JOBS" all-ld
+    make install-ld
     cd ..
     BaseUrl=https://pkgsrc.smartos.org
     if [[ "$__UseMirror" == 1 ]]; then
