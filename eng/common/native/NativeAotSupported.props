@@ -5,7 +5,6 @@
     <_NativeAotSupportedOS Condition="
       '$(TargetOS)' != 'haiku' and
       '$(TargetOS)' != 'netbsd' and
-      '$(TargetOS)' != 'openharmony'
     ">true</_NativeAotSupportedOS>
 
     <!-- Reject unsupported architectures via RID suffix match -->
