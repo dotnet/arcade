@@ -20,6 +20,10 @@
 
   <ItemGroup>
     <Content Include="testassets\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\Microsoft.DotNet.Build.Tasks.Installers\build\installer.build.targets"
+             Link="testassets\InstallerLayout\installer.build.targets" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\Microsoft.DotNet.SharedFramework.Sdk\targets\sharedfx.targets"
+             Link="testassets\InstallerLayout\sharedfx.targets" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(RepositoryEngineeringDir)common\**\*" LinkBase="testassets\boilerplate\eng\common\" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(RepoRoot)build.sh" LinkBase="testassets\boilerplate\" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(RepoRoot)Build.cmd" LinkBase="testassets\boilerplate\" CopyToOutputDirectory="PreserveNewest" />
