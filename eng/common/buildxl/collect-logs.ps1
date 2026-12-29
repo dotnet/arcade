@@ -21,7 +21,7 @@ param(
 )
 
 [bool]$ci = if (Test-Path variable:ci) { $ci } else { $env:TF_BUILD -eq 'True' }
-. (Join-Path $PSScriptRoot '..' 'pipeline-logging-functions.ps1')
+. ([IO.Path]::Combine($PSScriptRoot, '..', 'pipeline-logging-functions.ps1'))
 try {
 $ErrorActionPreference = 'Stop'
 
@@ -38,7 +38,7 @@ foreach ($relativePath in $paths) {
 }
 
 $stagedLogs = Join-Path $Destination 'logs'
-$statsPath = Join-Path $OutputDirectory 'logs' 'BuildXL.stats'
+$statsPath = [IO.Path]::Combine($OutputDirectory, 'logs', 'BuildXL.stats')
 if (Test-Path -LiteralPath $statsPath -PathType Leaf) {
   $stats = @{}
   foreach ($line in Get-Content -LiteralPath $statsPath) {

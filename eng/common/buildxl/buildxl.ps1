@@ -79,7 +79,7 @@ param(
 )
 
 [bool]$ci = if (Test-Path variable:ci) { $ci } else { $env:TF_BUILD -eq 'True' }
-. (Join-Path $PSScriptRoot '..' 'pipeline-logging-functions.ps1')
+. ([IO.Path]::Combine($PSScriptRoot, '..', 'pipeline-logging-functions.ps1'))
 try {
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -285,7 +285,7 @@ $separator = [IO.Path]::DirectorySeparatorChar
 # Accept either separator so the same wrapper arguments work on Windows and Linux.
 $Project = $Project -replace '[\\/]', $separator
 $OutputDirectory = $OutputDirectory -replace '[\\/]', $separator
-$repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..' '..' '..')).TrimEnd($separator)
+$repo = [IO.Path]::GetFullPath(([IO.Path]::Combine($PSScriptRoot, '..', '..', '..'))).TrimEnd($separator)
 $projectPath = [IO.Path]::GetFullPath($Project, $repo)
 $relativeProject = [IO.Path]::GetRelativePath($repo, $projectPath)
 if ($relativeProject.StartsWith('..', [StringComparison]::Ordinal) -or [IO.Path]::IsPathRooted($relativeProject) -or
@@ -301,7 +301,7 @@ if (-not $output.StartsWith($repo + $separator, $pathComparison)) {
 }
 
 if (-not $ToolsDirectory) {
-  $ToolsDirectory = if ($env:ARCADE_BUILDXL_TOOLS_DIRECTORY) { $env:ARCADE_BUILDXL_TOOLS_DIRECTORY } else { Join-Path $repo 'artifacts' 'buildxl-tools' }
+  $ToolsDirectory = if ($env:ARCADE_BUILDXL_TOOLS_DIRECTORY) { $env:ARCADE_BUILDXL_TOOLS_DIRECTORY } else { [IO.Path]::Combine($repo, 'artifacts', 'buildxl-tools') }
 }
 
 $ToolsDirectory = [IO.Path]::GetFullPath(($ToolsDirectory -replace '[\\/]', $separator), $repo)
@@ -374,7 +374,7 @@ try {
     $env:DOTNET_INSTALL_DIR = "$sdkRootLine".Substring('ARCADE_BUILDXL_DOTNET_ROOT='.Length)
   }
 
-  . (Join-Path $PSScriptRoot '..' 'tools.ps1')
+  . ([IO.Path]::Combine($PSScriptRoot, '..', 'tools.ps1'))
   # tools.ps1 is not written for strict mode.
   $sdk = & { Set-StrictMode -Off; InitializeDotNetCli -install:$true -createSdkLocationFile:$false }
   $dotnet = Join-Path $sdk $(if ($IsWindows) { 'dotnet.exe' } else { 'dotnet' })
@@ -401,7 +401,7 @@ try {
       Sort-Object -Unique)
     $resolvedVersionProperties = @{}
     if ($versionProperties.Count -gt 0) {
-      $versionsPropsPath = Join-Path $repo 'eng' 'Versions.props'
+      $versionsPropsPath = [IO.Path]::Combine($repo, 'eng', 'Versions.props')
       if (-not (Test-Path -LiteralPath $versionsPropsPath -PathType Leaf)) {
         throw "Cannot resolve runtime version properties because '$versionsPropsPath' does not exist."
       }
@@ -446,10 +446,10 @@ try {
           $runtimeInstallArguments += @('-architecture', $architecture)
         }
         if ($IsWindows) {
-          & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -File (Join-Path $PSScriptRoot '..' 'dotnet-install.ps1') @runtimeInstallArguments
+          & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -File ([IO.Path]::Combine($PSScriptRoot, '..', 'dotnet-install.ps1')) @runtimeInstallArguments
         }
         else {
-          & bash (Join-Path $PSScriptRoot '..' 'dotnet-install.sh') @runtimeInstallArguments
+          & bash ([IO.Path]::Combine($PSScriptRoot, '..', 'dotnet-install.sh')) @runtimeInstallArguments
         }
         if ($LASTEXITCODE -ne 0) {
           throw "Failed to install the pinned $runtimeName runtime $runtimeVersion."
@@ -461,18 +461,18 @@ try {
   if (-not $env:NUGET_PACKAGES) {
     # BuildXL mounts the package folder read-only, so it must be known before the build starts.
     $userHome = if ($IsWindows) { $env:USERPROFILE } else { $HOME }
-    $env:NUGET_PACKAGES = Join-Path $userHome '.nuget' 'packages'
+    $env:NUGET_PACKAGES = [IO.Path]::Combine($userHome, '.nuget', 'packages')
   }
 
   New-Item -ItemType Directory -Path $logs -Force | Out-Null
 
-  $msbuildDirectory = Join-Path $sdk 'sdk' $sdkVersion
+  $msbuildDirectory = [IO.Path]::Combine($sdk, 'sdk', $sdkVersion)
   $msbuildPath = Join-Path $msbuildDirectory 'MSBuild.dll'
   $msbuildExecutable = $dotnet
   $msbuildArguments = @('msbuild')
-  $compilerDirectory = Join-Path $msbuildDirectory 'Roslyn' 'bincore'
+  $compilerDirectory = [IO.Path]::Combine($msbuildDirectory, 'Roslyn', 'bincore')
   if ($MSBuildRuntime -eq 'FullFramework') {
-    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio' 'Installer' 'vswhere.exe'
+    $vswhere = [IO.Path]::Combine(${env:ProgramFiles(x86)}, 'Microsoft Visual Studio', 'Installer', 'vswhere.exe')
     if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) {
       throw 'MSBuildRuntime FullFramework requires Visual Studio desktop MSBuild; vswhere.exe was not found.'
     }

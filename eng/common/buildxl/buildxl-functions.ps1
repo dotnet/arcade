@@ -50,7 +50,7 @@ function Get-BuildXLBuildOutput {
   }
 
   # A failed build can leave partial outputs behind, and -PrepareOnly does not build at all.
-  $phasesPath = Join-Path $OutputDirectory 'logs' 'phase-timings.json'
+  $phasesPath = [IO.Path]::Combine($OutputDirectory, 'logs', 'phase-timings.json')
   $phases = if (Test-Path -LiteralPath $phasesPath -PathType Leaf) { Get-Content -LiteralPath $phasesPath -Raw | ConvertFrom-Json } else { $null }
   if ($null -eq $phases -or $phases.BuildExitCode -ne 0 -or $phases.Engine -ne $toolchain.Engine) {
     throw "The last BuildXL build at $OutputDirectory did not succeed."
