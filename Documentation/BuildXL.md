@@ -74,6 +74,7 @@ exit $LASTEXITCODE
 | `-PrepareOnly` | Acquire BuildXL, set up the SDK and restore, without building. |
 | `-SkipRestore` | Skip the restore. |
 | `-NoJournal` | Force full input hashing even when a change journal is available. |
+| `-NoHardlinks` | Copy outputs from the cache instead of hardlinking them, while keeping journal-backed tracking if available. Use this when a subsequent pack step depends on output timestamps. |
 
 The driver sets these global properties, which repositories can override:
 `Configuration`, `ShouldUnsetParentConfigurationAndPlatform=false` (BuildXL omits
@@ -135,7 +136,8 @@ Below `-OutputDirectory`:
 
 `toolchain.json` (`SchemaVersion` 1) records `SourceRevision`, `Sdk`, `BuildXL`, `BuildXLPackageSha256`, `Engine`,
 `DotNetRoot`, `Project`, `Configuration`, `Targets`, `Properties`, `EnvironmentVariables`, `Metadata`, `Jobs`,
-`ProcessorCount`, `MSBuildRuntime`, `MSBuildPath`, `CompilerDirectory`, `FileSystemMode` and `NoJournalRequested`.
+`ProcessorCount`, `MSBuildRuntime`, `MSBuildPath`, `CompilerDirectory`, `FileSystemMode`, `NoJournalRequested` and
+`NoHardlinksRequested`.
 New fields can be added without changing `SchemaVersion`; removing or changing a field increments it.
 
 ## Consuming the outputs
@@ -205,6 +207,14 @@ A cached action is reused only when its fingerprint matches: the same global pro
 and input files. Keep build options identical between runs that should share a cache (for example always pass the
 same `TreatWarningsAsErrors` value), and do not put run-specific values such as build numbers into global properties
 or environment variables.
+
+BuildXL writes per-process miss reasons to `logs/BuildXL.CacheMiss.log`. When engine statistics are available, the
+evidence collector adds `logs/cache-summary.json` to the published artifact. `PipelineCacheRestored` reports whether
+Azure Pipelines found an exact (`true`), partial (`inexact`), or no (`false`) snapshot match; this is distinct from
+the action hit rate. Frontier misses highlight misses whose dependencies were cached.
+
+The shared driver supports Windows x64 with .NET MSBuild. TestFX's Linux sandbox setup, Desktop MSBuild and
+Windows SDK setup for UWP, solution-specific pack graph, and test and acceptance runners remain downstream.
 
 ## Adopting in a repository
 

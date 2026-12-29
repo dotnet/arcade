@@ -37,6 +37,33 @@ foreach ($relativePath in $paths) {
   }
 }
 
+$stagedLogs = Join-Path $Destination 'logs'
+$statsPath = Join-Path $OutputDirectory 'logs\BuildXL.stats'
+if (Test-Path -LiteralPath $statsPath -PathType Leaf) {
+  $stats = @{}
+  foreach ($line in Get-Content -LiteralPath $statsPath) {
+    $name, $value = $line -split '=', 2
+    $number = 0L
+    if ($null -ne $value -and [long]::TryParse($value, [ref] $number)) {
+      $stats[$name] = $number
+    }
+  }
+
+  $total = $stats['TotalProcessPips']
+  $hits = $stats['ProcessPipCacheHits']
+  [ordered]@{
+    SchemaVersion = 1
+    PipelineCacheRestored = $env:BUILDXLCACHERESTORED
+    ProcessPips = $total
+    CacheHits = $hits
+    CacheMisses = $stats['ProcessPipCacheMisses']
+    HitRatePercent = if ($total -gt 0 -and $null -ne $hits) { [math]::Round(100.0 * $hits / $total, 1) } else { $null }
+    FrontierWeakFingerprintMisses = $stats['PipExecution.CacheMissesForDescriptorsDueToWeakFingerprints_Frontier']
+    FrontierStrongFingerprintMisses = $stats['PipExecution.CacheMissesForDescriptorsDueToStrongFingerprints_Frontier']
+    EngineRunMs = $stats['TimeToEngineRunCompleteMs']
+  } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stagedLogs 'cache-summary.json') -Encoding utf8
+}
+
 Write-Host "##vso[task.setvariable variable=BuildXLHasEvidence]$hasEvidence"
 exit 0
 }

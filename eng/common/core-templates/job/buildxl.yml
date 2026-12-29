@@ -112,6 +112,7 @@ jobs:
         restoreKeys: |
           "buildxl-actions-v1" | "$(Agent.OS)" | "${{ parameters.configuration }}" | ${{ parameters.cacheKeyFiles }}
         path: $(BuildXLOutputDirectory)/cache
+        cacheHitVar: BuildXLCacheRestored
 
   - ${{ each step in parameters.preBuildSteps }}:
     - ${{ step }}

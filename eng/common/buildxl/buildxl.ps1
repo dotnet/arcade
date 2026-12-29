@@ -59,7 +59,9 @@ param(
   [string] $BuildXLPackageSha256 = '',
   [switch] $PrepareOnly,
   [switch] $SkipRestore,
-  [switch] $NoJournal
+  [switch] $NoJournal,
+  # Copy cached outputs instead of hardlinking them, without disabling journal-backed tracking.
+  [switch] $NoHardlinks
 )
 
 [bool]$ci = if (Test-Path variable:ci) { $ci } else { $env:TF_BUILD -eq 'True' }
@@ -69,10 +71,10 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 Set-StrictMode -Version 2.0
 
-# The public BuildXL package pinned by Arcade (BuildXL's BuildXLLkgVersionPublic.cmd).
-$defaultBuildXLVersion = '0.1.0-20261030.6'
-$defaultBuildXLPackageSha256 = '460832AD3CB34CB9D6B7DF3B5CF6059E172045206C48E6D48B9A3A401B0C5802'
-$buildXLFeed = 'https://pkgs.dev.azure.com/mseng/PipelineTools/_packaging/BuildXL.External/nuget/v3/index.json'
+# Use the public Windows package validated by TestFX.
+$defaultBuildXLVersion = '0.1.0-20261211.9.2'
+$defaultBuildXLPackageSha256 = '8D36CA5A42E0875F98137B34BFA1F12842A1F8FC40BF92E2085C1C775F1466C5'
+$buildXLFeed = 'https://pkgs.dev.azure.com/artifacts-public/PublicTools/_packaging/BuildXL.External/nuget/v3/index.json'
 
 function Get-BuildXLFileSystemMode([string[]] $Paths, [switch] $NoJournal) {
   if ($NoJournal) {
@@ -288,6 +290,14 @@ if ($conflictingEnvironmentNames.Count -gt 0) {
   throw "EnvironmentVariables cannot override driver-managed variables: $($conflictingEnvironmentNames -join ', ')."
 }
 
+$logs = Join-Path $output 'logs'
+foreach ($logName in 'BuildXL.stats', 'BuildXL.CacheMiss.log') {
+  $logPath = Join-Path $logs $logName
+  if (Test-Path -LiteralPath $logPath -PathType Leaf) {
+    Remove-Item -LiteralPath $logPath -Force
+  }
+}
+
 $bxl = Get-BuildXLDeployment -ToolsRoot (Join-Path $repo 'artifacts\buildxl-tools') -Version $BuildXLVersion -PackageSha256 $BuildXLPackageSha256
 
 $environmentNames = @(
@@ -391,7 +401,6 @@ try {
     $env:NUGET_PACKAGES = Join-Path $env:USERPROFILE '.nuget\packages'
   }
 
-  $logs = Join-Path $output 'logs'
   New-Item -ItemType Directory -Path $logs -Force | Out-Null
 
   # Static-graph defaults shared by every repository. Repository properties are applied last and win.
@@ -466,6 +475,7 @@ try {
     CompilerDirectory = Join-Path $env:ARCADE_BUILDXL_MSBUILD 'Roslyn\bincore'
     FileSystemMode = $fileSystemMode
     NoJournalRequested = $NoJournal.IsPresent
+    NoHardlinksRequested = $NoHardlinks.IsPresent
   } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $output 'toolchain.json') -Encoding utf8
 
   # Wall-clock phase timings so restore and build can be compared across engines. The file is written in the
@@ -526,6 +536,9 @@ try {
       # Rehash inputs instead of relying on journal-backed file identities.
       $journalArguments = @('/verifyJournalForEngineVolumes-', '/scanChangeJournal-', '/useFileContentTable-', '/useHardlinks-')
     }
+    elseif ($NoHardlinks) {
+      $journalArguments = @('/useHardlinks-')
+    }
 
     # BuildXL creates the Azure summary with CreateNew, including when a task retries.
     $summary = Join-Path $logs 'BuildXL.Summary.md'
@@ -539,7 +552,7 @@ try {
     Write-Host "BuildXL: $relativeProject ($Configuration, $($Targets -join ';')). Outputs: $output"
     $phaseWatch = [Diagnostics.Stopwatch]::StartNew()
     & $bxl "/config:$config" "/objectDirectory:$output\engine" `
-      "/cacheDirectory:$output\cache" "/logsDirectory:$logs" "/maxProc:$Jobs" /server- /remoteTelemetry- /trackBuildsInUserFolder- @journalArguments
+      "/cacheDirectory:$output\cache" "/logsDirectory:$logs" "/maxProc:$Jobs" /server- /remoteTelemetry- /trackBuildsInUserFolder- /cacheMiss+ @journalArguments
     $phases.BuildExitCode = $LASTEXITCODE
     $phases.BuildSeconds = [math]::Round($phaseWatch.Elapsed.TotalSeconds, 3)
     if ($LASTEXITCODE -ne 0) {
