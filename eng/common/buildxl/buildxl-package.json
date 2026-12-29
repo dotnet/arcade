@@ -1,0 +1,8 @@
+{
+  "version": "0.1.0-20261211.9.2",
+  "feed": "https://pkgs.dev.azure.com/artifacts-public/PublicTools/_packaging/BuildXL.External/nuget/v3/index.json",
+  "sha256": {
+    "win-x64": "8D36CA5A42E0875F98137B34BFA1F12842A1F8FC40BF92E2085C1C775F1466C5",
+    "linux-x64": "ACF632E4595D02B02CE3E99993C2B80C7A3D85FDB8F69E339C4B8D1CCD8850CC"
+  }
+}

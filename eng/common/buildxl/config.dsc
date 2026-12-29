@@ -2,7 +2,8 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 // Template consumed by eng/common/buildxl/buildxl.ps1, which writes the generated configuration to
-// <OutputDirectory>\config.dsc. Quoted "{{...}}" tokens are replaced with JSON-escaped string literals.
+// <OutputDirectory>/config.dsc. Quoted "{{...}}" tokens are replaced with JSON-escaped string literals, except
+// "{{UseManagedSharedCompilation}}", which becomes a boolean literal.
 // Paths come from environment variables that the driver sets before starting BuildXL.
 config({
     disableDefaultSourceResolver: true,
@@ -41,16 +42,16 @@ config({
         fileNameEntryPoints: [
             RelativePath.create("{{Project}}")
         ],
-        msBuildRuntime: "DotNetCore",
+        msBuildRuntime: "{{MSBuildRuntime}}",
         msBuildSearchLocations: [Environment.getDirectoryValue("ARCADE_BUILDXL_MSBUILD")],
         dotNetSearchLocations: [Environment.getDirectoryValue("DOTNET_ROOT")],
         initialTargets: ["{{Targets}}"],
+        doubleWritePolicy: "{{DoubleWritePolicy}}",
         environment: Map.empty<string, string>().addRange(
             ["PATH", Environment.getStringValue("PATH")],
             ["SystemRoot", Environment.getStringValue("SystemRoot")],
             ["SystemDrive", Environment.getStringValue("SystemDrive")],
             ["ComSpec", Environment.getStringValue("ComSpec")],
-            ["OS", "Windows_NT"],
             ["TEMP", Environment.getStringValue("TEMP")],
             ["TMP", Environment.getStringValue("TMP")],
             ["USERPROFILE", Environment.getStringValue("USERPROFILE")],
@@ -59,7 +60,7 @@ config({
             ["ProgramFiles", Environment.getStringValue("ProgramFiles")],
             ["ProgramFiles(x86)", Environment.getStringValue("ProgramFiles(x86)")],
             ["DOTNET_ROOT", Environment.getStringValue("DOTNET_ROOT")],
-            ["DOTNET_HOST_PATH", Environment.getStringValue("DOTNET_ROOT") + "/dotnet.exe"],
+            ["DOTNET_HOST_PATH", Environment.getStringValue("DOTNET_ROOT") + "{{DotNetHost}}"],
             ["DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR", Environment.getStringValue("DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR")],
             ["DOTNET_MULTILEVEL_LOOKUP", "0"],
             ["DOTNET_NOLOGO", "1"],
@@ -74,6 +75,10 @@ config({
         logVerbosity: "minimal",
         enableBinLogTracing: true,
         keepProjectGraphFile: true,
-        useManagedSharedCompilation: true
+        useManagedSharedCompilation: "{{UseManagedSharedCompilation}}",
+        // On Linux pips get a private HOME (ARCADE_BUILDXL_HOME) for NuGet and SDK scratch files; do not track it.
+        untrackedDirectoryScopes: Environment.hasVariable("ARCADE_BUILDXL_HOME")
+            ? [Environment.getDirectoryValue("ARCADE_BUILDXL_HOME")]
+            : []
     }]
 });

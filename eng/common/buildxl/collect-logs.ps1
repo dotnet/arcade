@@ -21,12 +21,12 @@ param(
 )
 
 [bool]$ci = if (Test-Path variable:ci) { $ci } else { $env:TF_BUILD -eq 'True' }
-. (Join-Path $PSScriptRoot '..\pipeline-logging-functions.ps1')
+. (Join-Path $PSScriptRoot '..' 'pipeline-logging-functions.ps1')
 try {
 $ErrorActionPreference = 'Stop'
 
 $hasEvidence = $false
-$paths = @('toolchain.json', 'config.dsc', 'logs', 'Out\Logs\MSBuild') + @($AdditionalPaths | Where-Object { $_ })
+$paths = @('toolchain.json', 'config.dsc', 'logs', 'Out/Logs/MSBuild') + @($AdditionalPaths | Where-Object { $_ })
 foreach ($relativePath in $paths) {
   $source = Join-Path $OutputDirectory $relativePath
   if (Test-Path -LiteralPath $source) {
@@ -38,7 +38,7 @@ foreach ($relativePath in $paths) {
 }
 
 $stagedLogs = Join-Path $Destination 'logs'
-$statsPath = Join-Path $OutputDirectory 'logs\BuildXL.stats'
+$statsPath = Join-Path $OutputDirectory 'logs' 'BuildXL.stats'
 if (Test-Path -LiteralPath $statsPath -PathType Leaf) {
   $stats = @{}
   foreach ($line in Get-Content -LiteralPath $statsPath) {
@@ -51,17 +51,41 @@ if (Test-Path -LiteralPath $statsPath -PathType Leaf) {
 
   $total = $stats['TotalProcessPips']
   $hits = $stats['ProcessPipCacheHits']
-  [ordered]@{
+  $cacheSummary = [ordered]@{
     SchemaVersion = 1
     PipelineCacheRestored = $env:BUILDXLCACHERESTORED
     ProcessPips = $total
     CacheHits = $hits
     CacheMisses = $stats['ProcessPipCacheMisses']
     HitRatePercent = if ($total -gt 0 -and $null -ne $hits) { [math]::Round(100.0 * $hits / $total, 1) } else { $null }
+    WeakFingerprintMisses = $stats['PipExecution.CacheMissesForDescriptorsDueToWeakFingerprints']
+    StrongFingerprintMisses = $stats['PipExecution.CacheMissesForDescriptorsDueToStrongFingerprints']
     FrontierWeakFingerprintMisses = $stats['PipExecution.CacheMissesForDescriptorsDueToWeakFingerprints_Frontier']
     FrontierStrongFingerprintMisses = $stats['PipExecution.CacheMissesForDescriptorsDueToStrongFingerprints_Frontier']
+    TimeToFirstPipMs = $stats['TimeToFirstPipMs']
     EngineRunMs = $stats['TimeToEngineRunCompleteMs']
-  } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stagedLogs 'cache-summary.json') -Encoding utf8
+  }
+  New-Item -ItemType Directory -Path $stagedLogs -Force | Out-Null
+  $cacheSummary | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stagedLogs 'cache-summary.json') -Encoding utf8
+
+  # Frontier misses have only cached dependencies, so they are the root causes; BuildXL.CacheMiss.log explains each.
+  $rows = foreach ($entry in $cacheSummary.GetEnumerator()) {
+    if ($entry.Key -ne 'SchemaVersion') { "| $($entry.Key) | $(if ($null -eq $entry.Value) { 'n/a' } else { $entry.Value }) |" }
+  }
+  $markdownPath = [IO.Path]::GetFullPath((Join-Path $stagedLogs 'cache-summary.md'))
+  @(
+    "## BuildXL cache ($(Split-Path $Destination -Leaf))"
+    ''
+    '| Metric | Value |'
+    '| --- | ---: |'
+    $rows
+    ''
+    'Per-pip miss reasons are in `logs/BuildXL.CacheMiss.log` of the published BuildXL artifact.'
+  ) | Set-Content -LiteralPath $markdownPath -Encoding utf8
+  Get-Content -LiteralPath $markdownPath | Write-Host
+  if ($env:TF_BUILD -eq 'True') {
+    Write-Host "##vso[task.uploadsummary]$markdownPath"
+  }
 }
 
 Write-Host "##vso[task.setvariable variable=BuildXLHasEvidence]$hasEvidence"

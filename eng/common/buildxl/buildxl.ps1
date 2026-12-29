@@ -16,10 +16,13 @@ Documentation/BuildXL.md for the full contract.
 Invoke this script with the call operator (&) so that dictionary parameters can be passed. The script ends with
 `exit <code>`; when invoked with & it returns to the caller and sets $LASTEXITCODE.
 
+Supported hosts are Windows x64 and Linux x64. On Linux BuildXL tracks inputs by content under its eBPF sandbox, whose
+runner needs capabilities: provision it with initialize-linux-sandbox.sh and pass its directory as -ToolsDirectory.
+
 Exit codes:
   0                 Success (or -PrepareOnly completed).
   restore exit code The restore failed; the build is not attempted.
-  build exit code   bxl.exe (or MSBuild when -Engine MSBuild) exit code.
+  build exit code   bxl (or MSBuild when -Engine MSBuild) exit code.
   terminating error Invalid arguments, BuildXL acquisition or SDK setup failures.
 
 Outputs written below -OutputDirectory:
@@ -40,8 +43,12 @@ param(
   [string] $Configuration = 'Debug',
   [ValidateSet('BuildXL', 'MSBuild')]
   [string] $Engine = 'BuildXL',
+  # MSBuild that evaluates and builds the graph. FullFramework uses Visual Studio's desktop MSBuild (Windows only), for
+  # example for UAP projects that the .NET SDK's MSBuild cannot build.
+  [ValidateSet('DotNetCore', 'FullFramework')]
+  [string] $MSBuildRuntime = 'DotNetCore',
   # Output root, relative to the repository root or absolute. Must be inside the repository.
-  [string] $OutputDirectory = 'artifacts\buildxl',
+  [string] $OutputDirectory = 'artifacts/buildxl',
   # Initial targets requested from every graph entry point.
   [string[]] $Targets = @('Build'),
   # Additional global properties. They override the defaults set by this script.
@@ -57,6 +64,13 @@ param(
   # Override the BuildXL package pinned by Arcade. Both values must be provided together.
   [string] $BuildXLVersion = '',
   [string] $BuildXLPackageSha256 = '',
+  # Directory holding the verified BuildXL deployment. Defaults to $env:ARCADE_BUILDXL_TOOLS_DIRECTORY, then
+  # artifacts/buildxl-tools. On Linux, CI points it at the root-owned directory prepared by initialize-linux-sandbox.sh.
+  [string] $ToolsDirectory = '',
+  # AllowSameContentDoubleWrites lets several pips write identical bytes to the same file (for example a pack step that
+  # rebuilds a project inline). Different content always fails the build.
+  [ValidateSet('DoubleWritesAreErrors', 'AllowSameContentDoubleWrites')]
+  [string] $DoubleWritePolicy = 'DoubleWritesAreErrors',
   [switch] $PrepareOnly,
   [switch] $SkipRestore,
   [switch] $NoJournal,
@@ -65,18 +79,24 @@ param(
 )
 
 [bool]$ci = if (Test-Path variable:ci) { $ci } else { $env:TF_BUILD -eq 'True' }
-. (Join-Path $PSScriptRoot '..\pipeline-logging-functions.ps1')
+. (Join-Path $PSScriptRoot '..' 'pipeline-logging-functions.ps1')
 try {
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 Set-StrictMode -Version 2.0
 
-# Use the public Windows package validated by TestFX.
-$defaultBuildXLVersion = '0.1.0-20261211.9.2'
-$defaultBuildXLPackageSha256 = '8D36CA5A42E0875F98137B34BFA1F12842A1F8FC40BF92E2085C1C775F1466C5'
-$buildXLFeed = 'https://pkgs.dev.azure.com/artifacts-public/PublicTools/_packaging/BuildXL.External/nuget/v3/index.json'
+# The package pin is shared with initialize-linux-sandbox.sh.
+$packagePin = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'buildxl-package.json') -Raw | ConvertFrom-Json
+$rid = if ($IsWindows) { 'win-x64' } else { 'linux-x64' }
+$bxlName = if ($IsWindows) { 'bxl.exe' } else { 'bxl' }
 
 function Get-BuildXLFileSystemMode([string[]] $Paths, [switch] $NoJournal) {
+  if (-not $IsWindows) {
+    # BuildXL tracks inputs by content on Linux; there is no change journal to probe.
+    Write-Host 'BuildXL filesystem mode: Linux content tracking.'
+    return 'Linux'
+  }
+
   if ($NoJournal) {
     Write-Host 'BuildXL filesystem mode: full input hashing without hardlinks (-NoJournal).'
     return 'FullHashing'
@@ -144,21 +164,23 @@ function Initialize-VisualStudioTelemetryMacCache([string] $KeyName = 'Software\
 
 function Get-BuildXLDeployment([string] $ToolsRoot, [string] $Version, [string] $PackageSha256) {
   $tools = Join-Path $ToolsRoot $Version
-  $package = Join-Path $tools "microsoft.buildxl.win-x64.$Version.nupkg"
+  $package = Join-Path $tools "microsoft.buildxl.$rid.$Version.nupkg"
   $deployment = Join-Path $tools 'deployment'
-  $bxl = Join-Path $deployment 'bxl.exe'
-  New-Item -ItemType Directory -Path $tools -Force | Out-Null
+  $bxl = Join-Path $deployment $bxlName
+  if (-not (Test-Path -LiteralPath $bxl -PathType Leaf)) {
+    New-Item -ItemType Directory -Path $tools -Force | Out-Null
+  }
 
   if (-not (Test-Path -LiteralPath $package -PathType Leaf)) {
     $download = "$package.$([Guid]::NewGuid().ToString('N')).download"
     try {
-      $feed = Invoke-RestMethod $buildXLFeed
+      $feed = Invoke-RestMethod $packagePin.feed
       $base = @($feed.resources | Where-Object { $_.'@type' -eq 'PackageBaseAddress/3.0.0' })
       if ($base.Count -ne 1) {
         throw 'The BuildXL feed must expose exactly one NuGet package base address.'
       }
 
-      $uri = "$($base[0].'@id')microsoft.buildxl.win-x64/$Version/microsoft.buildxl.win-x64.$Version.nupkg"
+      $uri = "$($base[0].'@id')microsoft.buildxl.$rid/$Version/microsoft.buildxl.$rid.$Version.nupkg"
       Write-Host "Downloading BuildXL $Version."
       Invoke-WebRequest $uri -OutFile $download
       if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $PackageSha256) {
@@ -182,8 +204,16 @@ function Get-BuildXLDeployment([string] $ToolsRoot, [string] $Version, [string] 
     $staging = Join-Path $tools "deployment-$([Guid]::NewGuid().ToString('N'))"
     try {
       [IO.Compression.ZipFile]::ExtractToDirectory($package, $staging)
-      if (-not (Test-Path -LiteralPath (Join-Path $staging 'bxl.exe') -PathType Leaf)) {
-        throw 'The BuildXL package does not contain bxl.exe.'
+      if (-not (Test-Path -LiteralPath (Join-Path $staging $bxlName) -PathType Leaf)) {
+        throw "The BuildXL package does not contain $bxlName."
+      }
+
+      if (-not $IsWindows) {
+        # NuGet packages carry no Unix modes. Mark only BuildXL's own entry points and sandbox helpers executable.
+        $executableNames = @('bxl', 'bxl-env', 'bxl-ebpf-runner', 'ptracerunner', 'SandboxedProcessExecutor', 'AdoBuildRunner')
+        Get-ChildItem -LiteralPath $staging -Recurse -File |
+          Where-Object { $_.Name -in $executableNames } |
+          ForEach-Object { [IO.File]::SetUnixFileMode($_.FullName, [IO.File]::GetUnixFileMode($_.FullName) -bor [IO.UnixFileMode]'UserExecute, GroupExecute, OtherExecute') }
       }
 
       # Antivirus scanners can briefly lock freshly extracted binaries; retry the atomic rename.
@@ -227,8 +257,12 @@ function ConvertTo-MSBuildPropertyArgument([string] $Name, [string] $Value) {
   return "/p:$Name=$escaped"
 }
 
-if ($env:OS -ne 'Windows_NT' -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
-  throw 'The BuildXL build requires Windows x64 and PowerShell 7.'
+if (-not (($IsWindows -or $IsLinux) -and [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [Runtime.InteropServices.Architecture]::X64)) {
+  throw 'The BuildXL build requires Windows or Linux x64 and PowerShell 7.'
+}
+
+if (-not $IsWindows -and $MSBuildRuntime -eq 'FullFramework') {
+  throw 'MSBuildRuntime FullFramework requires Windows desktop MSBuild.'
 }
 
 if ([string]::IsNullOrEmpty($BuildXLVersion) -ne [string]::IsNullOrEmpty($BuildXLPackageSha256)) {
@@ -241,13 +275,17 @@ if ($BuildXLVersion) {
   }
 }
 else {
-  $BuildXLVersion = $defaultBuildXLVersion
-  $BuildXLPackageSha256 = $defaultBuildXLPackageSha256
+  $BuildXLVersion = $packagePin.version
+  $BuildXLPackageSha256 = $packagePin.sha256.$rid
 }
 
 $BuildXLPackageSha256 = $BuildXLPackageSha256.ToUpperInvariant()
 
-$repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..')).TrimEnd('\')
+$separator = [IO.Path]::DirectorySeparatorChar
+# Accept either separator so the same wrapper arguments work on Windows and Linux.
+$Project = $Project -replace '[\\/]', $separator
+$OutputDirectory = $OutputDirectory -replace '[\\/]', $separator
+$repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..' '..' '..')).TrimEnd($separator)
 $projectPath = [IO.Path]::GetFullPath($Project, $repo)
 $relativeProject = [IO.Path]::GetRelativePath($repo, $projectPath)
 if ($relativeProject.StartsWith('..', [StringComparison]::Ordinal) -or [IO.Path]::IsPathRooted($relativeProject) -or
@@ -256,10 +294,17 @@ if ($relativeProject.StartsWith('..', [StringComparison]::Ordinal) -or [IO.Path]
   throw 'Project must name an existing MSBuild project or solution inside this checkout.'
 }
 
-$output = [IO.Path]::GetFullPath($OutputDirectory, $repo).TrimEnd('\')
-if (-not $output.StartsWith($repo + '\', [StringComparison]::OrdinalIgnoreCase)) {
+$pathComparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+$output = [IO.Path]::GetFullPath($OutputDirectory, $repo).TrimEnd($separator)
+if (-not $output.StartsWith($repo + $separator, $pathComparison)) {
   throw 'OutputDirectory must be inside this checkout.'
 }
+
+if (-not $ToolsDirectory) {
+  $ToolsDirectory = if ($env:ARCADE_BUILDXL_TOOLS_DIRECTORY) { $env:ARCADE_BUILDXL_TOOLS_DIRECTORY } else { Join-Path $repo 'artifacts' 'buildxl-tools' }
+}
+
+$ToolsDirectory = [IO.Path]::GetFullPath(($ToolsDirectory -replace '[\\/]', $separator), $repo)
 
 $Targets = @($Targets | ForEach-Object { $_ -split ';' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 if ($Targets.Count -eq 0 -or @($Targets | Where-Object { $_ -notmatch '^[A-Za-z_][A-Za-z0-9_.\-]*$' }).Count -gt 0) {
@@ -281,8 +326,8 @@ foreach ($name in @($Properties.Keys) + @($EnvironmentVariables.Keys)) {
 }
 
 $driverManagedEnvironmentNames = @(
-  'ARCADE_BUILDXL_BUILD', 'ARCADE_BUILDXL_ROOT', 'ARCADE_BUILDXL_MSBUILD',
-  'PATH', 'DOTNET_ROOT', 'DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR',
+  'ARCADE_BUILDXL_BUILD', 'ARCADE_BUILDXL_ROOT', 'ARCADE_BUILDXL_MSBUILD', 'ARCADE_BUILDXL_HOME',
+  'PATH', 'HOME', 'OS', 'DOTNET_ROOT', 'DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR',
   'DOTNET_MULTILEVEL_LOOKUP', 'DOTNET_CLI_TELEMETRY_OPTOUT'
 )
 $conflictingEnvironmentNames = @($EnvironmentVariables.Keys | Where-Object { "$_" -in $driverManagedEnvironmentNames })
@@ -298,12 +343,12 @@ foreach ($logName in 'BuildXL.stats', 'BuildXL.CacheMiss.log') {
   }
 }
 
-$bxl = Get-BuildXLDeployment -ToolsRoot (Join-Path $repo 'artifacts\buildxl-tools') -Version $BuildXLVersion -PackageSha256 $BuildXLPackageSha256
+$bxl = Get-BuildXLDeployment -ToolsRoot $ToolsDirectory -Version $BuildXLVersion -PackageSha256 $BuildXLPackageSha256
 
 $environmentNames = @(
   'PATH', 'DOTNET_INSTALL_DIR', 'DOTNET_NOLOGO', 'NUGET_PACKAGES', 'MSBUILDDEBUGPATH',
   'DOTNET_ROOT', 'DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR', 'DOTNET_MULTILEVEL_LOOKUP', 'DOTNET_CLI_TELEMETRY_OPTOUT',
-  'ARCADE_BUILDXL_ROOT', 'ARCADE_BUILDXL_MSBUILD'
+  'ARCADE_BUILDXL_ROOT', 'ARCADE_BUILDXL_MSBUILD', 'ARCADE_BUILDXL_HOME'
 )
 $originalEnvironment = @{}
 foreach ($name in $environmentNames) {
@@ -313,11 +358,26 @@ foreach ($name in $environmentNames) {
 # tools.ps1 caches the SDK location in a global variable; resolve it again for this repository and restore it after.
 $cachedSdk = Get-Variable -Name _DotNetInstallDir -Scope Global -ErrorAction SilentlyContinue
 $cachedSdkValue = if ($null -ne $cachedSdk) { $cachedSdk.Value } else { $null }
+$buildHomeLock = $null
 try {
   Remove-Variable -Name _DotNetInstallDir -Scope Global -ErrorAction SilentlyContinue
-  . (Join-Path $PSScriptRoot '..\tools.ps1')
-  $sdk = InitializeDotNetCli -install:$true -createSdkLocationFile:$false
-  $dotnet = Join-Path $sdk 'dotnet.exe'
+  if (-not $IsWindows) {
+    # tools.ps1 installs SDKs with dotnet-install.ps1, which targets Windows, and on Unix its PATH probe resolves its own
+    # 'dotnet' function. Let Arcade's Unix bootstrap resolve and install the SDK, then hand its location to tools.ps1.
+    $sdkProbe = @(& bash -c '. "$1/tools.sh" && InitializeDotNetCli true && echo "ARCADE_BUILDXL_DOTNET_ROOT=$_InitializeDotNetCli"' bash (Join-Path $PSScriptRoot '..'))
+    $sdkRootLine = @($sdkProbe | Where-Object { "$_".StartsWith('ARCADE_BUILDXL_DOTNET_ROOT=', [StringComparison]::Ordinal) }) | Select-Object -Last 1
+    if ($LASTEXITCODE -ne 0 -or -not $sdkRootLine) {
+      $sdkProbe | Write-Host
+      throw "Failed to install the .NET SDK pinned by global.json (exit $LASTEXITCODE)."
+    }
+
+    $env:DOTNET_INSTALL_DIR = "$sdkRootLine".Substring('ARCADE_BUILDXL_DOTNET_ROOT='.Length)
+  }
+
+  . (Join-Path $PSScriptRoot '..' 'tools.ps1')
+  # tools.ps1 is not written for strict mode.
+  $sdk = & { Set-StrictMode -Off; InitializeDotNetCli -install:$true -createSdkLocationFile:$false }
+  $dotnet = Join-Path $sdk $(if ($IsWindows) { 'dotnet.exe' } else { 'dotnet' })
   # Resolve from the repository root: the SDK honors the global.json of the working directory.
   Push-Location $repo
   try {
@@ -341,7 +401,7 @@ try {
       Sort-Object -Unique)
     $resolvedVersionProperties = @{}
     if ($versionProperties.Count -gt 0) {
-      $versionsPropsPath = Join-Path $repo 'eng\Versions.props'
+      $versionsPropsPath = Join-Path $repo 'eng' 'Versions.props'
       if (-not (Test-Path -LiteralPath $versionsPropsPath -PathType Leaf)) {
         throw "Cannot resolve runtime version properties because '$versionsPropsPath' does not exist."
       }
@@ -380,15 +440,17 @@ try {
           $runtimeVersion = $resolvedVersionProperties[$propertyName]
         }
 
-        # Run in a child process: Arcade's dotnet-install.ps1 calls exit, including when the runtime is already installed.
-        $runtimeInstallArguments = @(
-          '-NoProfile', '-File', (Join-Path $PSScriptRoot '..\dotnet-install.ps1'),
-          '-dotnetPath', $sdk, '-version', $runtimeVersion, '-runtime', $runtimeName
-        )
+        # Run in a child process: Arcade's dotnet-install scripts call exit, including when the runtime is already installed.
+        $runtimeInstallArguments = @('-dotnetPath', $sdk, '-version', $runtimeVersion, '-runtime', $runtimeName)
         if ($architecture) {
           $runtimeInstallArguments += @('-architecture', $architecture)
         }
-        & (Join-Path $PSHOME 'pwsh.exe') @runtimeInstallArguments
+        if ($IsWindows) {
+          & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -File (Join-Path $PSScriptRoot '..' 'dotnet-install.ps1') @runtimeInstallArguments
+        }
+        else {
+          & bash (Join-Path $PSScriptRoot '..' 'dotnet-install.sh') @runtimeInstallArguments
+        }
         if ($LASTEXITCODE -ne 0) {
           throw "Failed to install the pinned $runtimeName runtime $runtimeVersion."
         }
@@ -398,10 +460,64 @@ try {
 
   if (-not $env:NUGET_PACKAGES) {
     # BuildXL mounts the package folder read-only, so it must be known before the build starts.
-    $env:NUGET_PACKAGES = Join-Path $env:USERPROFILE '.nuget\packages'
+    $userHome = if ($IsWindows) { $env:USERPROFILE } else { $HOME }
+    $env:NUGET_PACKAGES = Join-Path $userHome '.nuget' 'packages'
   }
 
   New-Item -ItemType Directory -Path $logs -Force | Out-Null
+
+  $msbuildDirectory = Join-Path $sdk 'sdk' $sdkVersion
+  $msbuildPath = Join-Path $msbuildDirectory 'MSBuild.dll'
+  $msbuildExecutable = $dotnet
+  $msbuildArguments = @('msbuild')
+  $compilerDirectory = Join-Path $msbuildDirectory 'Roslyn' 'bincore'
+  if ($MSBuildRuntime -eq 'FullFramework') {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio' 'Installer' 'vswhere.exe'
+    if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) {
+      throw 'MSBuildRuntime FullFramework requires Visual Studio desktop MSBuild; vswhere.exe was not found.'
+    }
+
+    $candidates = @(& $vswhere -latest -prerelease -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\Current\Bin\MSBuild.exe')
+    if ($LASTEXITCODE -ne 0 -or $candidates.Count -ne 1 -or -not (Test-Path -LiteralPath $candidates[0] -PathType Leaf)) {
+      throw 'MSBuildRuntime FullFramework requires one Visual Studio installation with desktop MSBuild.'
+    }
+
+    $msbuildPath = $candidates[0]
+    $msbuildDirectory = Split-Path $msbuildPath -Parent
+    $msbuildExecutable = $msbuildPath
+    $msbuildArguments = @()
+    $compilerDirectory = Join-Path $msbuildDirectory 'Roslyn'
+  }
+
+  $buildHome = $null
+  if (-not $IsWindows -and $Engine -eq 'BuildXL') {
+    # NuGet and the SDK write lock and scratch files under HOME. Give pips a private HOME outside the checkout whose
+    # path is stable for cache hits but distinct per output directory, so concurrent checkouts do not share it.
+    $homeRoot = Join-Path $HOME '.arcade-buildxl-home'
+    $privateMode = [IO.UnixFileMode]'UserRead, UserWrite, UserExecute'
+    $homeDirectory = [IO.Directory]::CreateDirectory($homeRoot, $privateMode)
+    if (($homeDirectory.Attributes -band [IO.FileAttributes]::ReparsePoint) -or [IO.File]::GetUnixFileMode($homeRoot) -ne $privateMode) {
+      throw "BuildXL requires a private home directory at '$homeRoot' (mode 0700, not a symlink)."
+    }
+
+    $buildHome = Join-Path $homeRoot ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($output))))
+    # Lock outside the home directory so a concurrent run cannot clear it.
+    try {
+      $buildHomeLock = [IO.File]::Open("$buildHome.lock", 'OpenOrCreate', 'ReadWrite', 'None')
+    }
+    catch [IO.IOException] {
+      throw [IO.IOException]::new("Cannot lock the BuildXL home for '$output'. Use a distinct -OutputDirectory for concurrent builds.", $_.Exception)
+    }
+
+    if (Test-Path -LiteralPath $buildHome) {
+      Remove-Item -LiteralPath $buildHome -Recurse -Force
+    }
+
+    [IO.Directory]::CreateDirectory($buildHome) | Out-Null
+  }
+
+  # On Linux the compiler server outlives the pip that started it, which BuildXL reports as a surviving child process.
+  $useSharedCompilation = $IsWindows -or $Engine -eq 'MSBuild'
 
   # Static-graph defaults shared by every repository. Repository properties are applied last and win.
   $globalProperties = [ordered]@{
@@ -410,7 +526,7 @@ try {
     ShouldUnsetParentConfigurationAndPlatform = 'false'
     # The SDK's IDE project-data cache writes outside the checkout.
     EnableProjectDataOnBuild = 'false'
-    UseSharedCompilation = 'true'
+    UseSharedCompilation = $useSharedCompilation.ToString().ToLowerInvariant()
     # Never rewrite checked-in XLF files from a sandboxed build.
     UpdateXlfOnBuild = 'false'
   }
@@ -441,12 +557,34 @@ try {
   $env:DOTNET_ROOT = $sdk
   # tools.ps1 and dotnet-install.ps1 prepend the SDK to PATH depending on whether it was just installed. PATH is part
   # of every pip's fingerprint, so derive it from the caller's PATH to keep cache hits stable across runs.
-  $env:PATH = "$sdk;$($originalEnvironment['PATH'])"
+  $env:PATH = "$sdk$([IO.Path]::PathSeparator)$($originalEnvironment['PATH'])"
   $env:DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR = $sdk
   $env:DOTNET_MULTILEVEL_LOOKUP = '0'
   $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
   $env:ARCADE_BUILDXL_ROOT = $repo
-  $env:ARCADE_BUILDXL_MSBUILD = Join-Path $sdk "sdk\$sdkVersion"
+  $env:ARCADE_BUILDXL_MSBUILD = $msbuildDirectory
+  $env:ARCADE_BUILDXL_HOME = $buildHome
+
+  # Variables only BuildXL pips see; restore and -Engine MSBuild keep the caller's values.
+  $sandboxEnvironment = [ordered]@{}
+  if ($IsWindows) {
+    $sandboxEnvironment.OS = 'Windows_NT'
+  }
+  else {
+    $sandboxEnvironment.HOME = $buildHome
+  }
+
+  if ($MSBuildRuntime -eq 'FullFramework') {
+    # Roslyn's .NET Framework Csc task disables tiered JIT for the compiler server unless this is set, which roughly
+    # doubles analyzer-heavy compiles.
+    $sandboxEnvironment.DOTNET_TieredCompilation = '1'
+  }
+
+  # Repository variables win over the sandbox defaults above (HOME and OS cannot be overridden).
+  $configEnvironment = [ordered]@{}
+  foreach ($variable in @($sandboxEnvironment.GetEnumerator()) + @($pipEnvironment.GetEnumerator())) {
+    $configEnvironment[$variable.Key] = $variable.Value
+  }
 
   $revision = & git -C $repo rev-parse HEAD
   if ($LASTEXITCODE -ne 0) {
@@ -470,9 +608,13 @@ try {
     Metadata = $Metadata
     Jobs = $Jobs
     ProcessorCount = [Environment]::ProcessorCount
-    MSBuildRuntime = 'DotNetCore'
-    MSBuildPath = Join-Path $env:ARCADE_BUILDXL_MSBUILD 'MSBuild.dll'
-    CompilerDirectory = Join-Path $env:ARCADE_BUILDXL_MSBUILD 'Roslyn\bincore'
+    Rid = $rid
+    ToolsDirectory = $ToolsDirectory
+    MSBuildRuntime = $MSBuildRuntime
+    MSBuildPath = $msbuildPath
+    CompilerDirectory = $compilerDirectory
+    UseSharedCompilation = $globalProperties.UseSharedCompilation
+    DoubleWritePolicy = $DoubleWritePolicy
     FileSystemMode = $fileSystemMode
     NoJournalRequested = $NoJournal.IsPresent
     NoHardlinksRequested = $NoHardlinks.IsPresent
@@ -497,7 +639,7 @@ try {
   try {
     if (-not $SkipRestore) {
       $phaseWatch = [Diagnostics.Stopwatch]::StartNew()
-      & $dotnet msbuild $projectPath /t:Restore @msbuildProperties "/m:$Jobs" /nr:false /nologo /v:minimal "/bl:$logs\restore.binlog"
+      & $msbuildExecutable @msbuildArguments $projectPath /t:Restore @msbuildProperties "/m:$Jobs" /nr:false /nologo /v:minimal "/bl:$(Join-Path $logs 'restore.binlog')"
       $phases.RestoreExitCode = $LASTEXITCODE
       $phases.RestoreSeconds = [math]::Round($phaseWatch.Elapsed.TotalSeconds, 3)
       if ($LASTEXITCODE -ne 0) {
@@ -512,7 +654,7 @@ try {
 
     if ($Engine -eq 'MSBuild') {
       $phaseWatch = [Diagnostics.Stopwatch]::StartNew()
-      & $dotnet msbuild $projectPath "/t:$($Targets -join ';')" @msbuildProperties "/m:$Jobs" /nr:false /nologo /v:minimal "/bl:$logs\build.binlog"
+      & $msbuildExecutable @msbuildArguments $projectPath "/t:$($Targets -join ';')" @msbuildProperties "/m:$Jobs" /nr:false /nologo /v:minimal "/bl:$(Join-Path $logs 'build.binlog')"
       $phases.BuildExitCode = $LASTEXITCODE
       $phases.BuildSeconds = [math]::Round($phaseWatch.Elapsed.TotalSeconds, 3)
       if ($LASTEXITCODE -ne 0) {
@@ -527,7 +669,11 @@ try {
       Replace('"{{ModuleName}}"', (ConvertTo-DScriptString $ModuleName)).
       Replace('"{{Project}}"', (ConvertTo-DScriptString $relativeProject)).
       Replace('"{{Targets}}"', (($Targets | ForEach-Object { ConvertTo-DScriptString $_ }) -join ', ')).
-      Replace('["{{Environment}}", ""]', (ConvertTo-DScriptPairs $pipEnvironment '            ').TrimStart()).
+      Replace('"{{MSBuildRuntime}}"', (ConvertTo-DScriptString $MSBuildRuntime)).
+      Replace('"{{DotNetHost}}"', (ConvertTo-DScriptString $(if ($IsWindows) { '/dotnet.exe' } else { '/dotnet' }))).
+      Replace('"{{DoubleWritePolicy}}"', (ConvertTo-DScriptString ($DoubleWritePolicy.Substring(0, 1).ToLowerInvariant() + $DoubleWritePolicy.Substring(1)))).
+      Replace('"{{UseManagedSharedCompilation}}"', $(if ($globalProperties.UseSharedCompilation -eq 'true') { 'true' } else { 'false' })).
+      Replace('["{{Environment}}", ""]', (ConvertTo-DScriptPairs $configEnvironment '            ').TrimStart()).
       Replace('["{{GlobalProperties}}", ""]', (ConvertTo-DScriptPairs $globalProperties '            ').TrimStart()) |
       Set-Content -LiteralPath $config -Encoding utf8 -NoNewline
 
@@ -548,11 +694,14 @@ try {
       Move-Item -LiteralPath $summary -Destination (Join-Path $history "BuildXL.Summary.$([Guid]::NewGuid().ToString('N')).md")
     }
 
-    Initialize-VisualStudioTelemetryMacCache
+    if ($IsWindows) {
+      Initialize-VisualStudioTelemetryMacCache
+    }
+
     Write-Host "BuildXL: $relativeProject ($Configuration, $($Targets -join ';')). Outputs: $output"
     $phaseWatch = [Diagnostics.Stopwatch]::StartNew()
-    & $bxl "/config:$config" "/objectDirectory:$output\engine" `
-      "/cacheDirectory:$output\cache" "/logsDirectory:$logs" "/maxProc:$Jobs" /server- /remoteTelemetry- /trackBuildsInUserFolder- /cacheMiss+ @journalArguments
+    & $bxl "/config:$config" "/objectDirectory:$(Join-Path $output 'engine')" `
+      "/cacheDirectory:$(Join-Path $output 'cache')" "/logsDirectory:$logs" "/maxProc:$Jobs" /server- /remoteTelemetry- /trackBuildsInUserFolder- /cacheMiss+ @journalArguments
     $phases.BuildExitCode = $LASTEXITCODE
     $phases.BuildSeconds = [math]::Round($phaseWatch.Elapsed.TotalSeconds, 3)
     if ($LASTEXITCODE -ne 0) {
@@ -566,6 +715,10 @@ try {
   }
 }
 finally {
+  if ($null -ne $buildHomeLock) {
+    $buildHomeLock.Dispose()
+  }
+
   foreach ($name in @($originalEnvironment.Keys)) {
     # An untyped null is converted to an empty string by PowerShell's method binder.
     $value = if ($null -eq $originalEnvironment[$name]) { [NullString]::Value } else { $originalEnvironment[$name] }

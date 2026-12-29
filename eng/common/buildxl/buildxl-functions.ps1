@@ -3,8 +3,8 @@
 # Helpers for repository scripts that consume the outputs of eng/common/buildxl/buildxl.ps1 (for example unit-test
 # runners and output validation). Dot-source this file:
 #
-#   . (Join-Path $repoRoot 'eng\common\buildxl\buildxl-functions.ps1')
-#   $build = Get-BuildXLBuildOutput -OutputDirectory (Join-Path $repoRoot 'artifacts\buildxl') -Configuration Debug
+#   . (Join-Path $repoRoot 'eng' 'common' 'buildxl' 'buildxl-functions.ps1')
+#   $build = Get-BuildXLBuildOutput -OutputDirectory (Join-Path $repoRoot 'artifacts' 'buildxl') -Configuration Debug
 #   Invoke-WithBuildXLToolchain -Toolchain $build.Toolchain -ScriptBlock { & $build.DotNet exec ... }
 #   exit $LASTEXITCODE
 
@@ -34,7 +34,9 @@ function Get-BuildXLBuildOutput {
     throw "The BuildXL outputs at $OutputDirectory were built for $($toolchain.Configuration), not $Configuration."
   }
 
-  if ($Project -and [IO.Path]::GetFullPath($toolchain.Project, 'X:\') -ne [IO.Path]::GetFullPath($Project, 'X:\')) {
+  # Compare repository-relative paths independently of the separator, which differs between Windows and Linux builds.
+  $normalize = { param([string] $Path) ($Path -replace '[\\/]+', '/').TrimStart('.', '/') }
+  if ($Project -and (& $normalize $toolchain.Project) -ne (& $normalize $Project)) {
     throw "The BuildXL outputs at $OutputDirectory were built for $($toolchain.Project), not $Project."
   }
 
@@ -48,13 +50,13 @@ function Get-BuildXLBuildOutput {
   }
 
   # A failed build can leave partial outputs behind, and -PrepareOnly does not build at all.
-  $phasesPath = Join-Path $OutputDirectory 'logs\phase-timings.json'
+  $phasesPath = Join-Path $OutputDirectory 'logs' 'phase-timings.json'
   $phases = if (Test-Path -LiteralPath $phasesPath -PathType Leaf) { Get-Content -LiteralPath $phasesPath -Raw | ConvertFrom-Json } else { $null }
   if ($null -eq $phases -or $phases.BuildExitCode -ne 0 -or $phases.Engine -ne $toolchain.Engine) {
     throw "The last BuildXL build at $OutputDirectory did not succeed."
   }
 
-  $dotnet = Join-Path $toolchain.DotNetRoot 'dotnet.exe'
+  $dotnet = Join-Path $toolchain.DotNetRoot $(if ($IsWindows) { 'dotnet.exe' } else { 'dotnet' })
   if (-not (Test-Path -LiteralPath $dotnet -PathType Leaf)) {
     throw "The SDK recorded by the BuildXL build is missing: $dotnet"
   }
@@ -88,7 +90,7 @@ function Invoke-WithBuildXLToolchain {
     $env:DOTNET_ROOT = $Toolchain.DotNetRoot
     $env:DOTNET_INSTALL_DIR = $Toolchain.DotNetRoot
     $env:DOTNET_MULTILEVEL_LOOKUP = '0'
-    $env:PATH = "$($Toolchain.DotNetRoot);$env:PATH"
+    $env:PATH = "$($Toolchain.DotNetRoot)$([IO.Path]::PathSeparator)$env:PATH"
     & $ScriptBlock
   }
   finally {
