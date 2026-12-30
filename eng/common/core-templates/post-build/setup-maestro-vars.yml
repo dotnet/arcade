@@ -14,6 +14,11 @@ steps:
         artifactName: ReleaseConfigs
         targetPath: '$(Build.StagingDirectory)/ReleaseConfigs'
 
+  - ${{ if ne(coalesce(parameters.PromoteToChannelIds, 0), 0) }}:
+    - task: UseDotNet@2
+      inputs:
+        version: $(DarcRuntimeVersion)
+
   - task: AzureCLI@2
     name: setReleaseVars
     displayName: Set Release Configs Vars
@@ -36,7 +41,7 @@ steps:
           }
           else {
             . $(System.DefaultWorkingDirectory)\eng\common\tools.ps1
-            $darc = Get-Darc
+            $darc = Get-Darc -framework '$(DarcTargetFramework)'
             $buildInfo = & $darc get-build `
               --id ${{ parameters.BARBuildId }} `
               --extended `

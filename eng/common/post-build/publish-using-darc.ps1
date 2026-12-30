@@ -6,6 +6,7 @@ param(
   [Parameter(Mandatory=$true)][string] $WaitPublishingFinish,
   [Parameter(Mandatory=$false)][string] $ArtifactsPublishingAdditionalParameters,
   [Parameter(Mandatory=$false)][string] $SymbolPublishingAdditionalParameters,
+  [Parameter(Mandatory=$false)][string] $DarcTargetFramework,
   [Parameter(Mandatory=$false)][string] $RequireDefaultChannels,
   [Parameter(Mandatory=$false)][string] $SkipAssetsPublishing,
   [Parameter(Mandatory=$false)][string] $runtimeSourceFeed,
@@ -20,7 +21,7 @@ try {
   $disableConfigureToolsetImport = $true
   . $PSScriptRoot\..\tools.ps1
 
-  $darc = Get-Darc
+  $darc = Get-Darc -framework $DarcTargetFramework
 
   $optionalParams = [System.Collections.ArrayList]::new()
 

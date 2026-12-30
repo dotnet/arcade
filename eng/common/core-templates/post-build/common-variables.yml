@@ -9,6 +9,12 @@ variables:
   - name: MaestroApiVersion
     value: "2020-02-20"
 
+  # Keep the Darc tool target framework aligned with the runtime installed by publishing jobs.
+  - name: DarcRuntimeVersion
+    value: 10.0.x
+  - name: DarcTargetFramework
+    value: net10.0
+
   - name: SymbolToolVersion
     value: 1.0.1
   - name: BinlogToolVersion
