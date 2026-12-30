@@ -78,6 +78,8 @@ some highlights
     - [Choosing a Machine Pool](ChoosingAMachinePool.md)
     - [Migrating from `phase` to `job`](AzureDevOps/PhaseToJobSchemaChange.md) in Pipeline build definitions
     - Tasks and Templates
+  - [Mirroring packages from nuget.org to dotnet-public](MirroringPackages.md)
+  - [dnceng-feeds migration FAQ](dnceng-feeds-migration-faq.md): moving the public feeds to the dnceng-feeds organization
   - [Darc](Darc.md): Arcade's dependency management system
   - [Maestro](Maestro.md): CI automation of dependency flow
 
