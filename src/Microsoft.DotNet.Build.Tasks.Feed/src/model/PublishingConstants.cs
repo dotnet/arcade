@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using Microsoft.DotNet.Build.Manifest;
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.ComponentModel;
@@ -28,6 +29,64 @@ public class PublishingConstants
     // or https://pkgs.dev.azure.com/dnceng/_packaging/internal-feed-name/nuget/v3/index.json
     public static readonly string AzDoNuGetFeedPattern =
         @"https://pkgs.dev.azure.com/(?<account>[a-zA-Z0-9-]+)/(?<visibility>[a-zA-Z0-9-]+/)?_packaging/(?<feed>.+)/nuget/v3/index.json";
+
+    // Matches legacy Azure DevOps feed URLs like
+    // https://dnceng.pkgs.visualstudio.com/public/_packaging/public-feed-name/nuget/v3/index.json
+    private static readonly Regex LegacyAzDoFeedUrlRegex = new Regex(
+        @"^https://(?<account>[a-zA-Z0-9-]+)\.pkgs\.visualstudio\.com/(?<rest>.*)$",
+        RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Converts a legacy https://&lt;org&gt;.pkgs.visualstudio.com/... feed URL to the equivalent
+    /// https://pkgs.dev.azure.com/&lt;org&gt;/... URL. Other URLs are returned unchanged.
+    /// </summary>
+    public static string NormalizeAzDoFeedUrl(string feedUrl)
+    {
+        if (string.IsNullOrEmpty(feedUrl))
+        {
+            return feedUrl;
+        }
+
+        Match match = LegacyAzDoFeedUrlRegex.Match(feedUrl);
+        return match.Success
+            ? $"https://pkgs.dev.azure.com/{match.Groups["account"].Value}/{match.Groups["rest"].Value}"
+            : feedUrl;
+    }
+
+    private static readonly Regex AzDoOrganizationRegex = new Regex(
+        @"^https://(?:pkgs\.dev\.azure\.com/(?<account>[^/]+)|(?<account>[^/.]+)\.pkgs\.visualstudio\.com)",
+        RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Returns true if <paramref name="prefix"/> is a prefix of <paramref name="feedUrl"/> and does not end
+    /// partway through the feed's Azure DevOps organization name. For example, a
+    /// "https://pkgs.dev.azure.com/dnceng" prefix does not match a "https://pkgs.dev.azure.com/dnceng-feeds/..." feed.
+    /// </summary>
+    public static bool IsFeedUrlPrefixMatch(string feedUrl, string prefix)
+    {
+        if (!feedUrl.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        Match feedOrg = AzDoOrganizationRegex.Match(feedUrl);
+        Match prefixOrg = AzDoOrganizationRegex.Match(prefix);
+        return !feedOrg.Success
+            || !prefixOrg.Success
+            || feedOrg.Groups["account"].Value.Equals(prefixOrg.Groups["account"].Value, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Azure DevOps organization whose public feeds are mirrored to <see cref="DncengFeedsOrganization"/>.
+    /// </summary>
+    public const string DncengOrganization = "dnceng";
+
+    /// <summary>
+    /// Azure DevOps organization that hosts a same-named copy of every dnceng public feed.
+    /// Packages published to https://pkgs.dev.azure.com/dnceng/public/_packaging/<feed>/... are also
+    /// published to https://pkgs.dev.azure.com/dnceng-feeds/public/_packaging/<feed>/...
+    /// </summary>
+    public const string DncengFeedsOrganization = "dnceng-feeds";
 
     public static readonly TargetFeedContentType[] InstallersAndSymbols =
     [

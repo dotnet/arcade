@@ -58,6 +58,12 @@ public class CreateAzureDevOpsFeed : MSBuild.Task
     /// </summary>
     public string ContentIdentifier { get; set; }
 
+    /// <summary>
+    /// If true and a feed named <see cref="FeedName"/> already exists, it is reused instead of
+    /// creating a uniquely named feed. Used to create mirror feeds with the exact same name.
+    /// </summary>
+    public bool ReuseExistingFeed { get; set; }
+
     public string AzureDevOpsFeedsApiVersion { get; set; } = "5.1-preview.1";
 
     public string LocalViewVisibility { get; set; } = "collection";
@@ -223,6 +229,12 @@ public class CreateAzureDevOpsFeed : MSBuild.Task
                         /// This is where we would potentially update the Local feed view with permissions to the organization's
                         /// valid users. But, see <seealso cref="AzureDevOpsArtifactFeed"/> for more info on why this is not
                         /// done this way.
+                    }
+                    else if (createFeedResponse.StatusCode == HttpStatusCode.Conflict && ReuseExistingFeed)
+                    {
+                        Log.LogMessage(MessageImportance.High, $"Feed '{versionedFeedName}' already exists and will be reused.");
+                        needsUniqueName = false;
+                        baseFeedName = versionedFeedName;
                     }
                     else if (createFeedResponse.StatusCode == HttpStatusCode.Conflict)
                     {
