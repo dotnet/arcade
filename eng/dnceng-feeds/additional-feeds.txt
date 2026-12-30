@@ -1,0 +1,16 @@
+# Additional feeds to mirror from dnceng/public to dnceng-feeds/public.
+#
+# The initial migration copied the actively used dnceng/public feeds. Add a feed here when a branch,
+# repository or product still needs a dnceng/public feed that does not yet exist in dnceng-feeds.
+# The feed keeps its name: https://pkgs.dev.azure.com/dnceng/public/_packaging/<feed>/... becomes
+# https://pkgs.dev.azure.com/dnceng-feeds/public/_packaging/<feed>/...
+#
+# Format: one dnceng/public feed name per line. Text after '#' is a comment; say who needs the feed.
+# Check the list with: pwsh eng/dnceng-feeds/Copy-DncengFeeds.ps1 -ValidateOnly
+#
+# When a change to this file merges to main, eng/dnceng-feeds/mirror-additional-feeds.yml copies the
+# listed feeds (see eng/dnceng-feeds/README.md). Do not list nuget.org packages here; those go into
+# dotnet-public through the dotnet-migrate-package pipeline (Documentation/MirroringPackages.md).
+#
+# Example:
+# dotnet-libraries    # needed by dotnet/example release/1.0
