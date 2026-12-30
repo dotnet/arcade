@@ -15,6 +15,10 @@ public sealed class JobMonitorOptions
     // Helix API access token
     public string HelixAccessToken { get; set; }
 
+    public bool UseEntraAuthentication { get; set; }
+
+    public string HelixEntraScope { get; set; }
+
     /// <summary>
     /// Azure DevOps build token
     /// </summary>
@@ -75,6 +79,16 @@ public sealed class JobMonitorOptions
     /// code and AzDO test failures do not influence retries or the final exit code.
     /// </summary>
     public bool FailWorkItemsWithFailedTests { get; set; } = true;
+
+    /// <summary>
+    /// When true, ordinary test failures do not fail the monitor: Helix work items that
+    /// reached the "Finished" state with a non-zero exit code, and work items with failed
+    /// AzDO test results, are reported as warnings and the monitor completes as
+    /// SucceededWithIssues. Infrastructure failures (work items that did not finish
+    /// normally, abandoned work, timeouts, failed pipeline jobs) still fail the monitor.
+    /// Defaults to false.
+    /// </summary>
+    public bool TestFailuresAsWarnings { get; set; }
 
     /// <summary>
     /// When true, the monitor may succeed when the stage completes without producing any
@@ -138,6 +152,17 @@ public sealed class JobMonitorOptions
             DefaultValueFactory = _ => "https://helix.dot.net/"
         };
 
+        Option<bool> useEntraAuthenticationOption = new("--use-entra-authentication")
+        {
+            Description = "Use a refreshable Entra credential for Helix API authentication. Defaults to the HELIX_USE_ENTRA_AUTHENTICATION environment variable.",
+            DefaultValueFactory = _ => ParseBoolean(Environment.GetEnvironmentVariable("HELIX_USE_ENTRA_AUTHENTICATION"))
+        };
+
+        Option<string> helixEntraScopeOption = new("--helix-entra-scope")
+        {
+            Description = "Explicit Entra scope for a custom Helix API host. Production and staging scopes are inferred when omitted."
+        };
+
         Option<int> pollingIntervalSecondsOption = new("--polling-interval-seconds")
         {
             Description = "Polling interval in seconds.",
@@ -199,6 +224,11 @@ public sealed class JobMonitorOptions
             Description = "Allow the monitor to succeed when the stage completes without producing any Helix jobs in any attempt."
         };
 
+        Option<bool> testFailuresAsWarningsOption = new("--test-failures-as-warnings")
+        {
+            Description = "Report ordinary test failures (work items that finished with a non-zero exit code, or with failed test results) as warnings and complete as SucceededWithIssues instead of failing. Infrastructure failures, such as work items that did not finish normally, abandoned work, and timeouts, still fail the monitor."
+        };
+
         Option<bool> verboseOption = new("--verbose")
         {
             Description = "Enable verbose job monitor logging."
@@ -223,6 +253,8 @@ public sealed class JobMonitorOptions
         rootCommand.Options.Add(collectionUriOption);
         rootCommand.Options.Add(teamProjectOption);
         rootCommand.Options.Add(helixBaseUriOption);
+        rootCommand.Options.Add(useEntraAuthenticationOption);
+        rootCommand.Options.Add(helixEntraScopeOption);
         rootCommand.Options.Add(pollingIntervalSecondsOption);
         rootCommand.Options.Add(maximumWaitMinutesOption);
         rootCommand.Options.Add(jobMonitorNameOption);
@@ -234,6 +266,7 @@ public sealed class JobMonitorOptions
         rootCommand.Options.Add(testResultAttachmentModeOption);
         rootCommand.Options.Add(failWorkItemsWithFailedTestsOption);
         rootCommand.Options.Add(allowNoHelixJobsOption);
+        rootCommand.Options.Add(testFailuresAsWarningsOption);
         rootCommand.Options.Add(verboseOption);
         rootCommand.Options.Add(useFullyQualifiedTestNameOption);
 
@@ -249,6 +282,8 @@ public sealed class JobMonitorOptions
                 CollectionUri = parseResult.GetValue(collectionUriOption),
                 TeamProject = parseResult.GetValue(teamProjectOption),
                 HelixBaseUri = parseResult.GetValue(helixBaseUriOption),
+                UseEntraAuthentication = parseResult.GetValue(useEntraAuthenticationOption),
+                HelixEntraScope = parseResult.GetValue(helixEntraScopeOption),
                 PollingIntervalSeconds = parseResult.GetValue(pollingIntervalSecondsOption),
                 MaximumWaitMinutes = parseResult.GetValue(maximumWaitMinutesOption),
                 JobMonitorName = parseResult.GetValue(jobMonitorNameOption),
@@ -260,6 +295,7 @@ public sealed class JobMonitorOptions
                 TestResultAttachmentMode = parseResult.GetValue(testResultAttachmentModeOption),
                 FailWorkItemsWithFailedTests = parseResult.GetValue(failWorkItemsWithFailedTestsOption),
                 AllowNoHelixJobs = parseResult.GetValue(allowNoHelixJobsOption),
+                TestFailuresAsWarnings = parseResult.GetValue(testFailuresAsWarningsOption),
                 Verbose = parseResult.GetValue(verboseOption),
                 UseFullyQualifiedTestName = parseResult.GetValue(useFullyQualifiedTestNameOption),
             };

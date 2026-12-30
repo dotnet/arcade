@@ -871,6 +871,44 @@ public class JobMonitorRunnerTests
         azdo.CompleteTestRunCallCount.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(true, "https://helix.example/workitem/console")]
+    [InlineData(false, "https://helix.example/workitem/console")]
+    [InlineData(true, null)]
+    [InlineData(false, null)]
+    [InlineData(true, "")]
+    [InlineData(false, "")]
+    public void TestOnlyFailure_PreservesConsoleLink(bool testResultsFirst, string consoleOutputUri)
+    {
+        var state = new MonitorState();
+        HelixJobInfo job = HelixJob("helix-linux", "finished");
+        var workItem = new WorkItemSummary("details/workitem", job.JobName, "workitem", "Finished")
+        {
+            ExitCode = 0,
+            ConsoleOutputUri = consoleOutputUri,
+        };
+        state.ObserveJobs([job]);
+
+        if (testResultsFirst)
+        {
+            state.ObserveTestResult(job.JobName, workItem.Name, allPassed: false);
+        }
+
+        state.TryRecordWorkItemOutcomes(job, [workItem]);
+
+        if (!testResultsFirst)
+        {
+            state.ObserveTestResult(job.JobName, workItem.Name, allPassed: false);
+        }
+
+        state.HasFailedWorkItem.Should().BeTrue();
+        FailedWorkItemConsoleInfo failure = state.SnapshotFailedWorkItemConsoleInfo().Should().ContainSingle().Subject;
+        failure.JobName.Should().Be(job.DisplayName);
+        failure.WorkItemName.Should().Be(workItem.Name);
+        failure.State.Should().Be("Failed (AzDO tests)");
+        failure.ConsoleOutput.Should().Be(string.IsNullOrEmpty(consoleOutputUri) ? "no console link available" : consoleOutputUri);
+    }
+
     [Fact]
     public void IncrementalTestFailure_DoesNotStickAcrossPassingIncarnation()
     {
@@ -1297,6 +1335,211 @@ public class JobMonitorRunnerTests
         azdo.CompletedTestRunIds.Should().HaveCount(2);
         azdo.UploadedJobNames.Should().Contain("helix-linux");
         azdo.UploadedJobNames.Should().Contain("helix-windows");
+    }
+
+    [Fact]
+    public async Task TestFailuresAsWarnings_FinishedWorkItemWithNonZeroExitCode_SucceedsWithIssues()
+    {
+        var azdo = new FakeAzureDevOpsService();
+        var helix = new FakeHelixService();
+        var logger = new RecordingLogger();
+
+        azdo.AddTimelineResponse(
+            MonitorJob(),
+            PipelineJob("Test Linux", "completed", "succeeded"));
+        helix.AddResponse(
+            jobs: [HelixJob("helix-linux", "finished")],
+            passFailByJob: new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["helix-linux"] = PassFail(passed: ["wi-pass"], failed: ["wi-fail"]),
+            });
+
+        int exitCode = await CreateTestFailuresAsWarningsRunner(azdo, helix, logger)
+            .RunAsync(CancellationToken.None);
+
+        exitCode.Should().Be(0);
+        logger.Messages.Should().Contain(message =>
+            message.Contains("##vso[task.logissue type=warning]Failed work item information:", StringComparison.Ordinal)
+            && message.Contains("wi-fail", StringComparison.Ordinal));
+        logger.Messages.Should().NotContain(message =>
+            message.Contains("##vso[task.logissue type=error]", StringComparison.Ordinal));
+        logger.Messages.Should().ContainSingle(message =>
+            message.Contains("##vso[task.complete result=SucceededWithIssues;]", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TestFailuresAsWarnings_FailedTestResultsOnly_SucceedsWithIssues()
+    {
+        var azdo = new FakeAzureDevOpsService();
+        var helix = new FakeHelixService();
+        var logger = new RecordingLogger();
+
+        azdo.WithFailedTestResults("helix-linux", "workitem-1");
+        azdo.AddTimelineResponse(
+            MonitorJob(),
+            PipelineJob("Test Linux", "completed", "succeeded"));
+        helix.AddResponse(
+            jobs: [HelixJob("helix-linux", "finished")],
+            passFailByJob: new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["helix-linux"] = PassFail(passed: ["workitem-1"]),
+            },
+            testResultsByJob: new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["helix-linux"] = [new WorkItemTestResults("helix-linux", "workitem-1", ["results.trx"])],
+            });
+
+        int exitCode = await CreateTestFailuresAsWarningsRunner(azdo, helix, logger)
+            .RunAsync(CancellationToken.None);
+
+        exitCode.Should().Be(0);
+        logger.Messages.Should().Contain(message =>
+            message.Contains("##vso[task.complete result=SucceededWithIssues;]", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("Failed", null)]
+    [InlineData("TimedOut", 0)]
+    public async Task TestFailuresAsWarnings_WorkItemDidNotFinishNormally_StillFails(string state, int? exitCode)
+    {
+        var azdo = new FakeAzureDevOpsService();
+        var helix = new FakeHelixService();
+        var logger = new RecordingLogger();
+
+        azdo.AddTimelineResponse(
+            MonitorJob(),
+            PipelineJob("Test Linux", "completed", "succeeded"));
+        helix.AddResponse(jobs: [HelixJob("helix-linux", "finished")]);
+        helix.WithWorkItems(
+            "helix-linux",
+            [
+                new WorkItemSummary("helix-linux/wi-test", "helix-linux", "wi-test", "Finished") { ExitCode = 1 },
+                new WorkItemSummary("helix-linux/wi-infra", "helix-linux", "wi-infra", state) { ExitCode = exitCode },
+            ]);
+
+        int monitorExitCode = await CreateTestFailuresAsWarningsRunner(azdo, helix, logger)
+            .RunAsync(CancellationToken.None);
+
+        monitorExitCode.Should().Be(1);
+        logger.Messages.Should().Contain(message =>
+            message.Contains("##vso[task.logissue type=error]Failed work item information:", StringComparison.Ordinal));
+        logger.Messages.Should().NotContain(message =>
+            message.Contains("##vso[task.complete", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TestFailuresAsWarnings_FailedPipelineJob_StillFails()
+    {
+        var azdo = new FakeAzureDevOpsService();
+        var helix = new FakeHelixService();
+        var logger = new RecordingLogger();
+
+        azdo.AddTimelineResponse(
+            MonitorJob(),
+            PipelineJob("Test Linux", "completed", "failed"));
+        helix.AddResponse(
+            jobs: [HelixJob("helix-linux", "finished")],
+            passFailByJob: new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["helix-linux"] = PassFail(failed: ["wi-fail"]),
+            });
+
+        int exitCode = await CreateTestFailuresAsWarningsRunner(azdo, helix, logger)
+            .RunAsync(CancellationToken.None);
+
+        exitCode.Should().Be(1);
+        logger.Messages.Should().NotContain(message =>
+            message.Contains("##vso[task.complete", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TestFailuresAsWarnings_PreviousAttemptFailureWithoutResubmission_StillFails()
+    {
+        var azdo = new FakeAzureDevOpsService();
+        azdo.WithPreviouslyProcessedJob("helix-linux");
+        var helix = new FakeHelixService();
+        var logger = new RecordingLogger();
+
+        azdo.AddTimelineResponse(
+            MonitorJob(attempt: 2, previousAttempts: [PreviousAttempt(1)]),
+            PipelineJob("Test Linux", "completed", "succeeded", attempt: 1));
+        azdo.AddTimelineResponse(
+            MonitorJob(attempt: 2, previousAttempts: [PreviousAttempt(1)]),
+            PipelineJob("Test Linux", "completed", "succeeded", attempt: 1));
+
+        helix.AddResponse(
+            jobs: [HelixJob("helix-linux", "finished", stageName: "Test",
+                submitterJobName: "Test Linux", stageAttempt: "1", jobAttempt: "1")],
+            passFailByJob: new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["helix-linux"] = PassFail(failed: ["wi-fail"]),
+            });
+        helix.ConfigureNullResubmission("helix-linux");
+
+        JobMonitorOptions options = DefaultOptions();
+        options.StageName = "Test";
+        options.StageAttempt = "2";
+        options.JobAttempt = "2";
+        options.TestFailuresAsWarnings = true;
+        int exitCode = await new JobMonitorRunner(options, logger, azdo, helix, NoDelay)
+            .RunAsync(CancellationToken.None);
+
+        exitCode.Should().Be(1);
+        helix.Resubmissions.Should().ContainSingle()
+            .Which.NewJob.Should().BeNull();
+        logger.Messages.Should().NotContain(message =>
+            message.Contains("##vso[task.complete", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TestFailuresAsWarnings_PreviousAttemptTestOnlyFailureWithoutResubmission_StillFails()
+    {
+        var azdo = new FakeAzureDevOpsService();
+        azdo.WithPreviouslyProcessedJob("helix-linux");
+        azdo.WithRecordedFailedTest("helix-linux", "wi-test-fail");
+        var helix = new FakeHelixService();
+        var logger = new RecordingLogger();
+
+        azdo.AddTimelineResponse(
+            MonitorJob(attempt: 2, previousAttempts: [PreviousAttempt(1)]),
+            PipelineJob("Test Linux", "completed", "succeeded", attempt: 1));
+        azdo.AddTimelineResponse(
+            MonitorJob(attempt: 2, previousAttempts: [PreviousAttempt(1)]),
+            PipelineJob("Test Linux", "completed", "succeeded", attempt: 1));
+
+        helix.AddResponse(
+            jobs: [HelixJob("helix-linux", "finished", stageName: "Test",
+                submitterJobName: "Test Linux", stageAttempt: "1", jobAttempt: "1")],
+            passFailByJob: new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["helix-linux"] = PassFail(passed: ["wi-test-fail"]),
+            });
+        helix.ConfigureNullResubmission("helix-linux");
+
+        JobMonitorOptions options = DefaultOptions();
+        options.StageName = "Test";
+        options.StageAttempt = "2";
+        options.JobAttempt = "2";
+        options.TestFailuresAsWarnings = true;
+        int exitCode = await new JobMonitorRunner(options, logger, azdo, helix, NoDelay)
+            .RunAsync(CancellationToken.None);
+
+        exitCode.Should().Be(1);
+        helix.Resubmissions.Should().ContainSingle()
+            .Which.NewJob.Should().BeNull();
+        logger.Messages.Should().NotContain(message =>
+            message.Contains("##vso[task.complete", StringComparison.Ordinal));
+    }
+
+    private static JobMonitorRunner CreateTestFailuresAsWarningsRunner(
+        FakeAzureDevOpsService azdo,
+        FakeHelixService helix,
+        ILogger logger)
+    {
+        JobMonitorOptions options = DefaultOptions();
+        options.StageName = "Test";
+        options.TestFailuresAsWarnings = true;
+        return new(options, logger, azdo, helix, NoDelay);
     }
 
     /// <summary>
@@ -4903,6 +5146,7 @@ public class JobMonitorRunnerTests
     {
         var azdo = new FakeAzureDevOpsService();
         var helix = new FakeHelixService();
+        var logger = new RecordingLogger();
 
         // Configure the fake upload to report AllPassed=false for this work item, simulating
         // an uploaded TRX that contained at least one failing test even though the work
@@ -4929,13 +5173,26 @@ public class JobMonitorRunnerTests
                 ],
             });
 
-        var runner = CreateRunner(azdo, helix);
+        helix.WithWorkItems("helix-linux",
+        [
+            new WorkItemSummary("details/workitem-1", "helix-linux", "workitem-1", "Finished")
+            {
+                ExitCode = 0,
+                ConsoleOutputUri = "https://helix.example/workitem-1/console",
+            },
+        ]);
+
+        var runner = new JobMonitorRunner(DefaultOptions(), logger, azdo, helix, NoDelay);
         int exitCode = await runner.RunAsync(CancellationToken.None);
 
         exitCode.Should().Be(1);
         helix.Resubmissions.Should().BeEmpty();
         azdo.UploadedJobNames.Should().BeEquivalentTo(["helix-linux"]);
         azdo.CompletedTestRunIds.Should().ContainSingle();
+        logger.Messages.Should().Contain(message =>
+            message.Contains("Failed work item information:", StringComparison.Ordinal)
+            && message.Contains("workitem-1 (Job: helix-linux) (Failed (AzDO tests))", StringComparison.Ordinal)
+            && message.Contains("Console: https://helix.example/workitem-1/console", StringComparison.Ordinal));
         IReadOnlyDictionary<string, IReadOnlySet<string>> failedTestWorkItems =
             await azdo.GetFailedTestWorkItemsAsync(CancellationToken.None);
         failedTestWorkItems["helix-linux"].Should().BeEquivalentTo(["workitem-1"]);
