@@ -151,6 +151,11 @@ public class InstallDotNetCore : Microsoft.Build.Utilities.Task
                                         FileName = DotNetInstallScript,
                                         Arguments = arguments,
                                         UseShellExecute = false,
+                                        // Without this, on Windows the script's cmd.exe opens a new, focus-stealing console window
+                                        // when the MSBuild process running the task has no console (e.g. it was launched detached).
+                                        // Output is redirected and logged, so nothing is lost.
+                                        // See https://github.com/dotnet/sdk/issues/50835
+                                        CreateNoWindow = true,
                                         // Redirect to stdout/err. Addressing https://github.com/dotnet/msbuild/issues/7913
                                         // Without it script execution was failing on Linux when run from
                                         RedirectStandardOutput = true,
@@ -160,14 +165,14 @@ public class InstallDotNetCore : Microsoft.Build.Utilities.Task
                                     {
                                         if (!String.IsNullOrEmpty(e.Data))
                                         {
-                                            Console.WriteLine(e.Data);
+                                                Log.LogMessage(MessageImportance.High, e.Data);
                                         }
                                     };
                                     process.ErrorDataReceived += (sender, e) =>
                                     {
                                         if (!String.IsNullOrEmpty(e.Data))
                                         {
-                                            Console.Error.WriteLine(e.Data);
+                                                Log.LogMessage(MessageImportance.High, e.Data);
                                         }
                                     };
                                     process.BeginOutputReadLine();
@@ -264,7 +269,7 @@ public class InstallDotNetCore : Microsoft.Build.Utilities.Task
         return items.ToArray();
     }
 
-    private static bool CheckRuntimeDotnetInstalled(
+        private bool CheckRuntimeDotnetInstalled(
         string dotnetRoot,
         string version,
         string architecture,
@@ -294,7 +299,7 @@ public class InstallDotNetCore : Microsoft.Build.Utilities.Task
 
         if (Directory.Exists(runtimePath))
         {
-            Console.WriteLine($"  Runtime toolset '{runtime}/{architecture} v{version}' already installed in directory '{runtimePath}'.");
+                Log.LogMessage(MessageImportance.Normal, $"  Runtime toolset '{runtime}/{architecture} v{version}' already installed in directory '{runtimePath}'.");
             return true;
         }
 
