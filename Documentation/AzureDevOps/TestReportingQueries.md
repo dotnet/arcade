@@ -14,8 +14,7 @@ Caveats (updated July 14, 2022):
   - [Mean Value for the Expected Pass on Retry Rate for Tests](#mean-value-for-the-expected-pass-on-retry-rate-for-tests)
   - [Search Failed Test Results as with Runfo](#search-failed-test-results-as-with-runfo)
   - [Search Timeline as with Runfo](#search-timeline-as-with-runfo)
-  - [Build Analysis Reporting](#build-analysis-reporting)
-  - [Sentiment Tracker Feedback](#sentiment-tracker-feedback)
+  - [Build Insights reporting](#build-insights-reporting)
 
 ## Tests That Have Changed Failure Rate in the Last Week
 
@@ -275,17 +274,8 @@ TimelineIssues
 
 :part_alternation_mark: [Link](https://dataexplorer.azure.com/clusters/engsrvprod/databases/engineeringdata?query=H4sIAAAAAAAAA51UwW7aQBC9R8o/jDiBRMmxUiMqJaQHDm0kitQLUrTYA95k2XV31iCqfnxnvOvYwSlF5eL1MPPe7Js3NhiAgvIBc5jCx/wW/vm7uYGl3iGVysJemQohONhom0NACuCRKhMI1Cagn8D1lWGKHDlBB+0sswxWq9wFi2G18o7M0TbPD7P54DZRPJaSrcwnWBYIVu0Q3AYCn9eVNnkHcQwG1R5BEeCuDEe+j9d2CxvnQRnTy6dJ7MmjotjP4IJb93u6+1V5hAfcP5aUSBJkVGWIk+0EysqYBf6sWJoxrFXICsxn8zHslK2UGQPrpvc65/NsPmoaEwX/vzGeZzhRK/ZCVZYh5piPYaO0kWembIb1SfEASzaCZs2Or5mpJXbIFsO95+xCGtspbc80d3Z+EQvWEayOiG80AUdAbRmaQpoR24zUFoUysOdcFc5K8ob3i/fsgAaBPUqoPDOyL9KljiVerPIJ+EF5KyZjBhSeiPjs1t/kpgx6L7o//eDxugM9LVhjRXjC9AZxTsQmYReTy7SSfTzoUAgkxVMoWCIRshkJvTRkF9zgEi6B7JLJe2KUjTfaYqy8vvoNhwLZ/prqnRsmmUciyNckecEbmeL9AhG/zl7KFCRVIpL37LSFFxZuqq1FDw11rSgB71d9muct6Hf5gkkefJ6yg9wwfdJGfd72O1CzP7QfJumh/bdfGZe7rlrEPZeKGH0vW5Y4Zcd9nqbNfkeMznpFUbr7VovTCZwTaYGZ839RqWWLzklMyUaRJb70a5Kz65LX9BSUbCblLtbHdhR/AH9S5UBaBgAA) to query editor
 
-## Build Analysis Reporting
+## Build Insights reporting
 
-This Power BI page contains the following reports: 
-- Details of PRs outcomes when merged (e.g. when a PR was merged on red)
-- Build outcomes and retry metrics
-- Tests that pass on rerun
+Use the [Build Insights portal](https://build-insights.dot.net/) for pull request reports, build results, and known issue matches. Use [Build Timelines](https://build-insights.dot.net/build-timelines) to find other builds that reported the same error.
 
-:part_alternation_mark: [Link](https://msit.powerbi.com/groups/me/reports/8bdd4339-ea39-4e67-963a-fc44a450605b/ReportSection?ctid=72f988bf-86f1-41af-91ab-2d7cd011db47) to Power BI Report
-
-## Sentiment Tracker Feedback
-
-This report tracks the usage and trends of the feedback we receive via the sentiment tracker in the Build Analysis check on the PRs. 
-
-:part_alternation_mark: [Link](https://msit.powerbi.com/groups/de8c4cb8-b06d-4af8-8609-3182bb4bdc7c/reports/e6deb422-46fc-4f80-8892-ba7036081986/ReportSection) to Power BI Report
+For service health, see the Grafana and Application Insights sections of the [Build Insights deployment guide](https://dev.azure.com/dnceng/internal/_git/dotnet-build-insights?path=/docs/deployment.md) (Azure DevOps access required).
