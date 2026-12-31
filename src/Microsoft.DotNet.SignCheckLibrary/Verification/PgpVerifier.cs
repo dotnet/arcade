@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using Microsoft.DotNet.Signing;
 using Microsoft.SignCheck.Logging;
 
 namespace Microsoft.SignCheck.Verification;
@@ -70,8 +71,6 @@ public abstract class PgpVerifier : ArchiveVerifier
         // https://microsoft.sharepoint.com/teams/prss/esrp/info/SitePages/Linux%20GPG%20Signing.aspx
         try
         {
-            Utils.DownloadAndConfigurePublicKeys(tempDir);
-
             (string signatureDocument, string signableContent) = GetSignatureDocumentAndSignableContent(path, tempDir);
 
             if (string.IsNullOrEmpty(signatureDocument) || string.IsNullOrEmpty(signableContent))
@@ -79,10 +78,11 @@ public abstract class PgpVerifier : ArchiveVerifier
                 return false;
             }
 
-            (int exitCode, string output, string error) = Utils.RunBashCommand($"gpg --verify --status-fd 1 {signatureDocument} {signableContent}");
+            string home = PgpKeyring.CreateHome(tempDir);
+            (int exitCode, string output, string error) = PgpKeyring.Run(home, "--status-fd", "1", "--verify", "--", signatureDocument, signableContent);
             string verificationOutput = output + error;
 
-            if (!verificationOutput.Contains("Good signature"))
+            if (exitCode != 0 || !output.Contains("[GNUPG:] VALIDSIG "))
             {
                 if (exitCode != 0 && !verificationOutput.Contains("no signature found"))
                 {
@@ -93,7 +93,7 @@ public abstract class PgpVerifier : ArchiveVerifier
                 return false;
             }
 
-            Timestamp ts = GetTimestamp(verificationOutput);
+            Timestamp ts = GetTimestamp(verificationOutput, home);
             ts.AddToSignatureVerificationResult(svr);
             return ts.IsValid;
         }
@@ -106,17 +106,17 @@ public abstract class PgpVerifier : ArchiveVerifier
     /// <summary>
     /// Get the timestamp of the signature in the package.
     /// </summary>
-    private Timestamp GetTimestamp(string verificationOutput)
+    private Timestamp GetTimestamp(string verificationOutput, string home)
     {
-        Regex signatureTimestampsRegex = new Regex(@"VALIDSIG .+ \d+-\d+-\d+ (?<signedOn>\d+) (?<expiresOn>\d+) ");
+        Regex signatureTimestampsRegex = new Regex(@"VALIDSIG (?<fingerprint>[A-F0-9]+) \d+-\d+-\d+ (?<signedOn>\d+) (?<expiresOn>\d+) ");
         Match signatureTimestampsMatch = signatureTimestampsRegex.Match(verificationOutput);
 
         Regex signatureKeyInfoRegex = new Regex(@"using (?<algorithm>.+) key (?<keyId>.+)");
         Match signatureKeyInfoMatch = signatureKeyInfoRegex.Match(verificationOutput);
 
-        string keyId = signatureKeyInfoMatch.GroupValueOrDefault("keyId");
-        (_, string keyInfo, _) = Utils.RunBashCommand($"gpg --list-keys --with-colons {keyId} | grep '^pub:'");
-        Regex keyInfoRegex = new Regex(@$"pub.+{keyId}:(?<createdOn>\d+):");
+        string fingerprint = signatureTimestampsMatch.GroupValueOrDefault("fingerprint");
+        (_, string keyInfo, _) = PgpKeyring.Run(home, "--list-keys", "--with-colons", "--", fingerprint);
+        Regex keyInfoRegex = new Regex(@"^pub:(?:[^:]*:){4}(?<createdOn>\d+):", RegexOptions.Multiline);
         Match keyInfoMatch = keyInfoRegex.Match(keyInfo);
 
         return new Timestamp()
