@@ -97,8 +97,8 @@ internal sealed class AzureDevOpsService : IAzureDevOpsService, IAzureDevOpsResu
 
     private void InitializeClient()
     {
-        string encodedToken = Convert.ToBase64String(Encoding.UTF8.GetBytes("unused:" + _options.SystemAccessToken));
-        _azdoClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", encodedToken);
+        _azdoClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _options.SystemAccessToken);
+        _azdoClient.DefaultRequestHeaders.Add("X-TFS-FedAuthRedirect", "Suppress");
         _azdoClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _azdoClient.DefaultRequestHeaders.UserAgent.Add(
             new ProductInfoHeaderValue(
@@ -532,9 +532,11 @@ internal sealed class AzureDevOpsService : IAzureDevOpsService, IAzureDevOpsResu
                     _rateLimitGate.ExtendDeadline(delay);
                 }
 
-                if (!response.IsSuccessStatusCode)
+                if (!response.IsSuccessStatusCode
+                    || response.StatusCode == HttpStatusCode.NonAuthoritativeInformation
+                    || IsHtmlResponse(response))
                 {
-                    ThrowForFailure(response, content, requestUri, requestKind, rateLimitDelay);
+                    ThrowForFailure(response, content, method, requestUri, requestKind, rateLimitDelay);
                 }
 
                 failed = false;
@@ -641,21 +643,49 @@ internal sealed class AzureDevOpsService : IAzureDevOpsService, IAzureDevOpsResu
     private static void ThrowForFailure(
         HttpResponseMessage response,
         string responseBody,
+        HttpMethod method,
         string requestUri,
         AzureDevOpsRequestKind requestKind,
         TimeSpan? rateLimitDelay)
     {
         responseBody ??= string.Empty;
+        if (IsHtmlResponse(response))
+        {
+            responseBody = "[HTML response omitted; expected Azure DevOps API JSON.]";
+        }
+
+        string message = $"Azure DevOps {method} request to {requestUri} failed with {(int)response.StatusCode} {response.ReasonPhrase}.";
+        message += $" Content-Type: {response.Content?.Headers.ContentType}.";
+        if (response.RequestMessage?.RequestUri is { } responseUri)
+        {
+            message += $" Response URI: {responseUri.GetLeftPart(UriPartial.Path)}.";
+        }
+        // Only include known diagnostic response headers, never request credentials or cookies.
+        foreach (string header in new[] { "X-VSS-UserData", "X-VSS-E2EID", "X-TFS-Session", "ActivityId" })
+        {
+            if (response.Headers.TryGetValues(header, out IEnumerable<string> values))
+            {
+                message += $" {header}: {string.Join(", ", values)}.";
+            }
+        }
+
+        if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized or HttpStatusCode.NonAuthoritativeInformation)
+        {
+            message += " Verify that System.AccessToken is forwarded to the monitor and that its build service identity has the required permissions in the target Azure DevOps project.";
+        }
+
+        message += $" Response body: {responseBody}";
         if (responseBody.Contains("It may have been deleted", StringComparison.OrdinalIgnoreCase)
             || responseBody.Contains("not authorized to access this resource", StringComparison.OrdinalIgnoreCase)
             || responseBody.Contains("cannot be added or updated for a test run which is in Completed state", StringComparison.OrdinalIgnoreCase)
             || response.StatusCode == HttpStatusCode.Forbidden
-            || response.StatusCode == HttpStatusCode.Unauthorized)
+            || response.StatusCode == HttpStatusCode.Unauthorized
+            || response.StatusCode == HttpStatusCode.NonAuthoritativeInformation
+            || IsHtmlResponse(response))
         {
-            throw new TerminalError(responseBody);
+            throw new TerminalError(message);
         }
 
-        string message = $"Request to {requestUri} failed with {(int)response.StatusCode} {response.ReasonPhrase}. {responseBody}";
         if ((int)response.StatusCode >= 500 || response.StatusCode == HttpStatusCode.TooManyRequests)
         {
             throw new TransientAzureDevOpsRequestException(
@@ -671,6 +701,9 @@ internal sealed class AzureDevOpsService : IAzureDevOpsService, IAzureDevOpsResu
 
         throw new AzureDevOpsReportingError(message);
     }
+
+    private static bool IsHtmlResponse(HttpResponseMessage response)
+        => string.Equals(response.Content?.Headers.ContentType?.MediaType, "text/html", StringComparison.OrdinalIgnoreCase);
 
     private sealed class TransientAzureDevOpsRequestException(
         string message,
