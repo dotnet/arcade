@@ -1,0 +1,212 @@
+# Builds a repository with BuildXL (eng/common/buildxl/buildxl.ps1 or a repository wrapper around it) on Windows or
+# Linux, persists the BuildXL action cache between runs and publishes the build evidence and a cache summary.
+# Repository-specific work that consumes the BuildXL outputs (unit tests, output validation, packing) is added through
+# preBuildSteps/postBuildSteps. See Documentation/BuildXL.md.
+#
+# Do not reference this template directly; use eng/common/templates/job/buildxl.yml or
+# eng/common/templates-official/job/buildxl.yml.
+parameters:
+  # windows or linux. Linux runs BuildXL under its eBPF sandbox, which initialize-linux-sandbox.sh provisions.
+  platform: windows
+  # Defaults to BuildXL_Windows or BuildXL_Linux.
+  jobName: ''
+  # Defaults to "Windows BuildXL" or "Linux BuildXL".
+  displayName: ''
+  dependsOn: ''
+  condition: ''
+  # Defaults to the build pool for the platform and current project.
+  pool: ''
+  timeoutInMinutes: 180
+  cancelTimeoutInMinutes: 5
+  # Additional job variables (sequence of name/value pairs, groups or templates).
+  variables: []
+  configuration: Debug
+  # Script invoked as: <buildScript> -Configuration <configuration> <buildArguments>. Repositories normally point
+  # this at a wrapper (for example eng/buildxl.ps1) that passes repository-specific properties to the shared driver.
+  buildScript: eng/common/buildxl/buildxl.ps1
+  buildArguments: ''
+  # BuildXL output directory used by the build script, relative to the sources directory.
+  outputDirectory: artifacts/buildxl
+  # Persist the BuildXL action cache with Cache@2. BuildXL still validates every cached action's inputs.
+  enableCache: true
+  # Distinguishes the caches of several BuildXL jobs that share a platform and configuration.
+  cacheKeyPrefix: buildxl-actions-v1
+  # Comma-separated files (globs allowed) whose content invalidates the cache. Each pattern must match a file.
+  # Include the repository wrapper and any graph-compatibility targets.
+  cacheKeyFiles: 'eng/common/buildxl/*'
+  # Files that pin the toolset. They are part of the saved key but not of the restore key, so an SDK update still
+  # restores the previous snapshot; BuildXL then reruns only the actions whose inputs changed.
+  sdkKeyFiles: global.json
+  # Pull-request snapshots are never restored by later runs: save them under a prefix that no restore key matches and
+  # replace their content with a marker, so the job does not upload a large unused snapshot. Pull requests still
+  # restore the target branch's latest snapshot.
+  discardPullRequestCache: true
+  # Windows: enable the NTFS change journal on the agent's source volume (requires an elevated agent). Without a
+  # journal the driver falls back to full input hashing.
+  initializeChangeJournal: true
+  # Linux: provision the verified BuildXL package and its eBPF sandbox runner (requires non-interactive sudo).
+  initializeLinuxSandbox: true
+  # Linux: root-owned directory outside the checkout that holds the provisioned BuildXL deployment.
+  linuxToolsDirectory: /opt/arcade-buildxl
+  # BuildXL mounts the package folder read-only; a stable path keeps cached actions valid across runs.
+  # Defaults to .packages under the sources directory.
+  nugetPackagesDirectory: ''
+  # Backstop for tool teardown races that BuildXL reports as surviving child processes.
+  retryCountOnTaskFailure: 1
+  fetchDepth: 1
+  # Extension points: steps run before the build and after it (for example tests and validation).
+  preBuildSteps: []
+  postBuildSteps: []
+  # Additional paths, relative to outputDirectory, to publish with the build evidence (for example TestResults).
+  additionalEvidencePaths: []
+  # Artifact name for the build evidence. The job attempt is appended.
+  artifactName: ''
+  is1ESPipeline: ''
+
+jobs:
+- job: ${{ coalesce(parameters.jobName, replace(replace(parameters.platform, 'windows', 'BuildXL_Windows'), 'linux', 'BuildXL_Linux')) }}
+  displayName: ${{ coalesce(parameters.displayName, replace(replace(parameters.platform, 'windows', 'Windows BuildXL'), 'linux', 'Linux BuildXL')) }}
+  ${{ if ne(parameters.dependsOn, '') }}:
+    dependsOn: ${{ parameters.dependsOn }}
+  ${{ if ne(parameters.condition, '') }}:
+    condition: ${{ parameters.condition }}
+  timeoutInMinutes: ${{ parameters.timeoutInMinutes }}
+  cancelTimeoutInMinutes: ${{ parameters.cancelTimeoutInMinutes }}
+  variables:
+  # The CodeQL tracer writes outside the BuildXL sandbox.
+  - name: Codeql.SkipTaskAutoInjection
+    value: true
+  - ${{ if eq(variables['System.TeamProject'], 'public') }}:
+    - name: skipComponentGovernanceDetection
+      value: true
+  - ${{ if ne(parameters.nugetPackagesDirectory, '') }}:
+    - name: NUGET_PACKAGES
+      value: ${{ parameters.nugetPackagesDirectory }}
+  - ${{ elseif eq(parameters.platform, 'linux') }}:
+    - name: NUGET_PACKAGES
+      value: $(Build.SourcesDirectory)/.packages
+  - ${{ else }}:
+    - name: NUGET_PACKAGES
+      value: $(Build.SourcesDirectory)\.packages
+  - name: BuildXLOutputDirectory
+    value: $(Build.SourcesDirectory)/${{ parameters.outputDirectory }}
+  - name: BuildXLArtifactName
+    value: ${{ coalesce(parameters.artifactName, format('buildxl-{0}-{1}', parameters.platform, parameters.configuration)) }}-Attempt$(System.JobAttempt)
+  - ${{ if and(eq(parameters.discardPullRequestCache, true), eq(variables['Build.Reason'], 'PullRequest')) }}:
+    - name: BuildXLCacheKeyPrefix
+      value: ${{ parameters.cacheKeyPrefix }}-pr-discard
+  - ${{ else }}:
+    - name: BuildXLCacheKeyPrefix
+      value: ${{ parameters.cacheKeyPrefix }}
+  - ${{ if eq(parameters.platform, 'linux') }}:
+    - name: ARCADE_BUILDXL_TOOLS_DIRECTORY
+      value: ${{ parameters.linuxToolsDirectory }}
+  - template: /eng/common/core-templates/variables/pool-providers.yml
+    parameters:
+      is1ESPipeline: ${{ parameters.is1ESPipeline }}
+  - ${{ each variable in parameters.variables }}:
+    - ${{ variable }}
+
+  ${{ if ne(parameters.pool, '') }}:
+    pool: ${{ parameters.pool }}
+  ${{ if and(eq(parameters.pool, ''), eq(parameters.platform, 'linux')) }}:
+    # The eBPF sandbox needs kernel 6.6 or later, libelf, zlib, libnuma, setcap, python3 and non-interactive sudo.
+    pool:
+      ${{ if eq(variables['System.TeamProject'], 'public') }}:
+        name: $(DncEngPublicBuildPool)
+        demands: ImageOverride -equals build.ubuntu.2204.amd64.open
+      ${{ if eq(variables['System.TeamProject'], 'internal') }}:
+        name: $(DncEngInternalBuildPool)
+        ${{ if eq(parameters.is1ESPipeline, true) }}:
+          image: build.ubuntu.2204.amd64
+          os: linux
+        ${{ else }}:
+          demands: ImageOverride -equals build.ubuntu.2204.amd64
+  ${{ if and(eq(parameters.pool, ''), ne(parameters.platform, 'linux')) }}:
+    pool:
+      ${{ if eq(variables['System.TeamProject'], 'public') }}:
+        name: $(DncEngPublicBuildPool)
+        demands: ImageOverride -equals windows.vs2026.amd64.open
+      ${{ if eq(variables['System.TeamProject'], 'internal') }}:
+        name: $(DncEngInternalBuildPool)
+        ${{ if eq(parameters.is1ESPipeline, true) }}:
+          image: windows.vs2026.amd64
+          os: windows
+        ${{ else }}:
+          demands: ImageOverride -equals windows.vs2026.amd64
+
+  steps:
+  - ${{ if eq(parameters.is1ESPipeline, '') }}:
+    - 'Illegal entry point, is1ESPipeline is not defined. Repository yaml should not directly reference templates in core-templates folder.': error
+  - ${{ if notIn(parameters.platform, 'windows', 'linux') }}:
+    - 'The BuildXL job platform must be windows or linux.': error
+
+  - checkout: self
+    fetchDepth: ${{ parameters.fetchDepth }}
+    fetchTags: false
+    clean: true
+
+  - ${{ if and(eq(parameters.initializeChangeJournal, true), eq(parameters.platform, 'windows')) }}:
+    - pwsh: |
+        & '$(Build.SourcesDirectory)\eng\common\buildxl\initialize-change-journal.ps1' -Path '$(Build.SourcesDirectory)'
+        exit $LASTEXITCODE
+      displayName: Initialize BuildXL change journal
+
+  - ${{ if and(eq(parameters.initializeLinuxSandbox, true), eq(parameters.platform, 'linux')) }}:
+    - script: bash '$(Build.SourcesDirectory)/eng/common/buildxl/initialize-linux-sandbox.sh' --tools-directory '${{ parameters.linuxToolsDirectory }}'
+      displayName: Initialize BuildXL Linux sandbox
+
+  # Cache@2 enforces branch isolation. Each run restores the latest compatible snapshot, across SDK updates, and saves
+  # a new one. BuildXL still validates every cached action's actual inputs.
+  - ${{ if eq(parameters.enableCache, true) }}:
+    - task: Cache@2
+      displayName: Cache BuildXL actions
+      inputs:
+        key: '"$(BuildXLCacheKeyPrefix)" | "$(Agent.OS)" | "${{ parameters.configuration }}" | ${{ parameters.cacheKeyFiles }} | ${{ parameters.sdkKeyFiles }} | "$(Build.BuildId)" | "$(System.JobAttempt)"'
+        restoreKeys: |
+          "${{ parameters.cacheKeyPrefix }}" | "$(Agent.OS)" | "${{ parameters.configuration }}" | ${{ parameters.cacheKeyFiles }}
+        path: $(BuildXLOutputDirectory)/cache
+        cacheHitVar: BuildXLCacheRestored
+
+  - ${{ each step in parameters.preBuildSteps }}:
+    - ${{ step }}
+
+  - pwsh: |
+      & '$(Build.SourcesDirectory)/${{ parameters.buildScript }}' -Configuration '${{ parameters.configuration }}' ${{ parameters.buildArguments }}
+      exit $LASTEXITCODE
+    displayName: Build with BuildXL
+    retryCountOnTaskFailure: ${{ parameters.retryCountOnTaskFailure }}
+
+  - ${{ each step in parameters.postBuildSteps }}:
+    - ${{ step }}
+
+  - pwsh: |
+      & '$(Build.SourcesDirectory)/eng/common/buildxl/collect-logs.ps1' `
+        -OutputDirectory '$(BuildXLOutputDirectory)' `
+        -Destination '$(Build.ArtifactStagingDirectory)/$(BuildXLArtifactName)' `
+        -AdditionalPaths @('${{ join(''',''', parameters.additionalEvidencePaths) }}')
+      exit $LASTEXITCODE
+    displayName: Collect BuildXL logs and cache summary
+    condition: always()
+
+  - template: /eng/common/core-templates/steps/publish-pipeline-artifacts.yml
+    parameters:
+      is1ESPipeline: ${{ parameters.is1ESPipeline }}
+      args:
+        displayName: Publish BuildXL logs
+        condition: and(always(), eq(variables['BuildXLHasEvidence'], 'True'))
+        targetPath: $(Build.ArtifactStagingDirectory)/$(BuildXLArtifactName)
+        artifactName: $(BuildXLArtifactName)
+
+  # Cache@2 saves only successful jobs, so the discard is needed only then. A failure here blocks the save rather than
+  # uploading a large snapshot that no later run restores.
+  - ${{ if and(eq(parameters.enableCache, true), eq(parameters.discardPullRequestCache, true), eq(variables['Build.Reason'], 'PullRequest')) }}:
+    - pwsh: |
+        $cache = '$(BuildXLOutputDirectory)/cache'
+        if (Test-Path -LiteralPath $cache) {
+          Move-Item -LiteralPath $cache -Destination "$cache-discarded-$([Guid]::NewGuid().ToString('N'))"
+        }
+        New-Item -ItemType Directory -Path $cache -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $cache 'discarded.txt') -Value 'Pull-request BuildXL cache snapshots are not reused.' -Encoding utf8
+      displayName: Discard pull-request BuildXL cache snapshot
+      condition: succeeded()

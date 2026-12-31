@@ -78,6 +78,7 @@ some highlights
     - [Choosing a Machine Pool](ChoosingAMachinePool.md)
     - [Migrating from `phase` to `job`](AzureDevOps/PhaseToJobSchemaChange.md) in Pipeline build definitions
     - Tasks and Templates
+  - [BuildXL](BuildXL.md): Building with BuildXL's MSBuild resolver and action cache
   - [Darc](Darc.md): Arcade's dependency management system
   - [Maestro](Maestro.md): CI automation of dependency flow
 
