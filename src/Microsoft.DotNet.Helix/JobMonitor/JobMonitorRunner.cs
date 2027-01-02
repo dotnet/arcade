@@ -522,6 +522,16 @@ internal sealed class JobMonitorRunner : IJobMonitorRunner, IDisposable
             loopState.HasLoggedInitialStatus = true;
         }
 
+        foreach (AzureDevOpsTimelineRecord abandonedJob in HelixJobMonitorUtilities.GetAbandonedNonMonitorJobRecords(
+            timelineRecords,
+            _options.JobMonitorName))
+        {
+            if (loopState.ReportedAbandonedJobIds.Add(abandonedJob.Id ?? abandonedJob.Identifier ?? abandonedJob.Name ?? string.Empty))
+            {
+                _reporter.LogAbandonedPipelineJob(abandonedJob);
+            }
+        }
+
         bool anyNonMonitorFailure = HelixJobMonitorUtilities.HasFailedNonMonitorJobs(
             timelineRecords,
             _options.JobMonitorName,
@@ -536,7 +546,10 @@ internal sealed class JobMonitorRunner : IJobMonitorRunner, IDisposable
 
         await _uploads.DrainAsync(pollNumber, newlyTerminalWorkItems, cancellationToken);
         _reporter.LogPerformanceMetrics(_metrics.Snapshot(), _uploads.Snapshot);
-        _reporter.LogFinalFailedWorkItems();
+        bool testFailuresAreNonBlocking = _options.TestFailuresAsWarnings
+            && !anyNonMonitorFailure
+            && !_state.HasInfrastructureFailedWorkItem;
+        _reporter.LogFinalFailedWorkItems(asWarning: testFailuresAreNonBlocking);
         _reporter.LogFinalSummary(_state.AssociatedJobsCount);
 
         if (anyNonMonitorFailure)
@@ -551,7 +564,18 @@ internal sealed class JobMonitorRunner : IJobMonitorRunner, IDisposable
             return 1;
         }
 
-        return _state.HasFailedWorkItem ? 1 : 0;
+        if (!_state.HasFailedWorkItem)
+        {
+            return 0;
+        }
+
+        if (testFailuresAreNonBlocking)
+        {
+            _reporter.LogTestFailuresAsWarnings();
+            return 0;
+        }
+
+        return 1;
     }
 
     /// <summary>
@@ -880,6 +904,7 @@ internal sealed class JobMonitorRunner : IJobMonitorRunner, IDisposable
     {
         public int PollNumber { get; set; }
         public bool HasLoggedInitialStatus { get; set; }
+        public HashSet<string> ReportedAbandonedJobIds { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, IReadOnlyCollection<WorkItemSummary>> WorkItemsByJob { get; } =
             new(StringComparer.OrdinalIgnoreCase);
     }

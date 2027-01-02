@@ -315,6 +315,14 @@ internal sealed class StatusReporter
         LogError("One or more non-monitor pipeline jobs failed.");
     }
 
+    public void LogAbandonedPipelineJob(AzureDevOpsTimelineRecord job)
+    {
+        _logger.LogWarning(
+            "Azure DevOps job '{JobName}' (state: {State}) appears to have been abandoned (its agent stopped responding or its phase already finished). Treating it as failed so the monitor does not wait for it.",
+            job.Name ?? job.ReferenceName ?? job.Identifier,
+            job.State);
+    }
+
     public void LogNoHelixJobsFailure()
     {
         LogError($"No Helix jobs were submitted by this stage in any attempt. Stage: '{_options.StageName}', BuildId: {_options.BuildId}.");
@@ -324,7 +332,7 @@ internal sealed class StatusReporter
     /// Emits the final aggregated failure block (one block listing every still-failing
     /// work item, prefixed with the test-results URL).
     /// </summary>
-    public void LogFinalFailedWorkItems()
+    public void LogFinalFailedWorkItems(bool asWarning = false)
     {
         IReadOnlyList<FailedWorkItemConsoleInfo> snapshot = _state.SnapshotFailedWorkItemConsoleInfo();
         if (snapshot.Count == 0)
@@ -350,8 +358,26 @@ internal sealed class StatusReporter
         }
 
         // DO NOT CHANGE THIS LINE - it's matched by Build Analysis to ignore a failure
-        LogError($"Failed work item information:{Environment.NewLine}Test results: {GetTestResultsUri()}{Environment.NewLine}{string.Join(Environment.NewLine, lines)}");
+        string message = $"Failed work item information:{Environment.NewLine}Test results: {GetTestResultsUri()}{Environment.NewLine}{string.Join(Environment.NewLine, lines)}";
+        if (asWarning)
+        {
+            LogWarning(message);
+        }
+        else
+        {
+            LogError(message);
+        }
     }
+
+    /// <summary>
+    /// Marks the monitor step as SucceededWithIssues when only ordinary test failures
+    /// remain and <see cref="JobMonitorOptions.TestFailuresAsWarnings"/> is enabled.
+    /// </summary>
+    public void LogTestFailuresAsWarnings()
+        => _logger.LogWarning(
+            "##vso[task.complete result=SucceededWithIssues;]{FailedWorkItems} work item(s) had test failures. "
+            + "Test failures are reported as warnings because --test-failures-as-warnings is enabled.",
+            _state.FailedWorkItemCount);
 
     /// <summary>
     /// Emits the timeout report: groups of unfinished Helix jobs and in-progress AzDO

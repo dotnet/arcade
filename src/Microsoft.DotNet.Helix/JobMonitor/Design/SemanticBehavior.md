@@ -244,6 +244,14 @@ Upload state never affects pass/fail.
 Exit code is `0` only when both checks pass; otherwise `1`. Cancellation
 (timeout) also exits with `1`.
 
+With `--test-failures-as-warnings`, a Helix-side failure does not fail the
+monitor when every failed work item is an ordinary test failure: it reached
+the `Finished` state with an exit code, or it failed only because of its AzDO
+test results. The final failure block is logged as a warning, the step is
+marked `SucceededWithIssues`, and the exit code is `0`. Work items that did not
+finish normally (for example `Failed` or `TimedOut`), abandoned work, AzDO-side
+failures, missing Helix jobs, and cancellation still exit with `1`.
+
 ### 2.6 Crash and timeout resilience
 
 The runner must be safe to re-run after any abrupt termination. In
@@ -414,6 +422,11 @@ Each iteration:
    resubmitted into the current attempt, or is itself already terminal (§2.1,
    §2.3). When true, wait for pending uploads, emit the final report, and exit
    per §2.5.
+   An AzDO job that is still `inProgress`/`pending` but has been abandoned —
+   it carries an agent-loss error issue (e.g. "We stopped hearing from
+   agent") or its parent phase is already `completed` — counts as complete
+   *and* failed, so a lost agent cannot keep the monitor waiting until its
+   own timeout.
 9. Otherwise sleep for the configured poll interval and repeat.
 
 ### 5.5 Completion of a Helix job
