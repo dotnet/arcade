@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>$(NetMinimum)</TargetFramework>
+    <!-- Source builds use the current runtime for tools on architectures without older apphosts. -->
+    <TargetFramework>$(NetToolMinimum)</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>annotations</Nullable>
     <OutputType>Exe</OutputType>
